@@ -120,7 +120,7 @@ function render({preserveInputs = false} = {}) {
     const heading = line(row.name, budget, actual, `group ${level}`,
       amount(budget), depth > 0 ? actualInput(row.id, actual) : amount(actual));
     return row.children.length
-      ? heading + spacer() + row.children.map(child => categoryLines(child, depth + 1)).join('')
+      ? heading + (depth === 0 ? spacer() : '') + row.children.map(child => categoryLines(child, depth + 1)).join('')
       : heading;
   }
   const [[incomeBudget, incomeActual], [deductionBudget, deductionActual], ...expenses] =
