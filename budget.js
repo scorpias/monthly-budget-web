@@ -425,15 +425,43 @@ $('#import-form').addEventListener('submit', async event => {
     importStatus.textContent = 'Choose a category for every selected transaction.';
     return;
   }
-  const imported = selected.map(row => {
+  const candidates = selected.map(row => {
     const {date, description, signed, statementKey, pending} = preview[Number(row.dataset.index)];
     const category = row.querySelector('[data-category]').value;
     const direction = Number(row.querySelector('[data-direction]').value);
     const cents = Math.abs(signed) * direction * (categoryById.get(category).income ? 1 : -1);
     return {id: crypto.randomUUID(), date, description, cents, category, statementKey, pending};
   });
+  const replaced = new Set();
+  const reviewed = new Set();
+  const imported = [];
+  for (const transaction of candidates) {
+    const manual = data.entries.find(entry => !entry.statementKey && !reviewed.has(entry.id) &&
+      entry.category === transaction.category && entry.cents === transaction.cents &&
+      (entry.adjustment ? entry.date.slice(0, 7) === transaction.date.slice(0, 7) : entry.date === transaction.date));
+    if (manual) {
+      const choice = prompt(
+        `Possible duplicate for ${rand(transaction.cents)} in ${categoryById.get(transaction.category).path}.\n` +
+        `Manual: ${manual.date} · ${manual.description}\nStatement: ${transaction.date} · ${transaction.description}\n\n` +
+        '1. Keep manual entry\n2. Use statement entry\n3. Keep both'
+      )?.trim();
+      if (!['1', '2', '3'].includes(choice)) {
+        importStatus.textContent = 'Import paused. Review the matching entries and try again.';
+        return;
+      }
+      reviewed.add(manual.id);
+      if (choice === '1') continue;
+      if (choice === '2') replaced.add(manual.id);
+    }
+    imported.push(transaction);
+  }
+  if (!imported.length) {
+    importStatus.textContent = 'Existing manual entries kept.';
+    return;
+  }
+  const kept = data.entries.filter(entry => !replaced.has(entry.id));
   const periods = [...new Set(imported.map(transaction => transaction.date.slice(0, 7)))].sort();
-  if (await save({...data, entries: [...data.entries, ...imported]}, `Imported ${imported.length} transaction(s) for ${periods.join(', ')}.`)) {
+  if (await save({...data, entries: [...kept, ...imported]}, `Imported ${imported.length} transaction(s) for ${periods.join(', ')}.`)) {
     if (!periods.includes(month.value)) month.value = periods.at(-1);
     render();
     importer.close();
