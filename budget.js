@@ -1,6 +1,6 @@
 'use strict';
 
-const groups = [["Income", [["Salary Gross 15th"], ["Salary Gross Month-End"], ["Loans"], ["Other"], ["Reimbursive Expenses"]]], ["Deductions", [["Tax"]]], ["Housing", [["Rent"], ["Electricity"]]], ["Day-to-Day", [["Cash Withdrawal"], ["Online Shopping"], ["Store Accounts", [["PayJustNow"], ["Stitch"]]], ["Subscriptions", [["Google"], ["iCloud"], ["Apple Music"], ["Disney+"], ["ChatGPT"]]], ["Groceries"], ["Take aways"], ["Expenses Other"]]], ["Communication", [["Vodacom"], ["MTN"], ["ISP - Afrihost"]]], ["Insurance", [["Omart"], ["Outsurance"], ["Medical"], ["Medical - Extra"], ["Vitality"]]], ["Transport", [["eCharging"], ["Parking"], ["Maintenance"]]], ["Personal", [["Rentia"], ["Manie"], ["Food Luca"], ["Daycare Luca"], ["Haircut"]]], ["Bank Fees", [["Monthly Account Fees"], ["Transaction Fees"], ["Finance Charges"], ["Other"]]]];
+const groups = [["Income", [["Salary Gross 15th"], ["Salary Gross Month-End"], ["Loans"], ["Other"], ["Reimbursive Expenses"]]], ["Deductions", [["Tax"]]], ["Housing", [["Rent"], ["Electricity"]]], ["Day-to-Day", [["Cash Withdrawal"], ["Online Shopping"], ["Store Accounts", [["PayJustNow"], ["Stitch"]]], ["Subscriptions", [["Google"], ["iCloud"], ["Apple Music"], ["Disney+"], ["ChatGPT"]]], ["Groceries"], ["Take aways"], ["Expenses Other"]]], ["Communication", [["Vodacom"], ["MTN"], ["ISP - Afrihost"]]], ["Insurance", [["Omart"], ["Outsurance"], ["Medical"], ["Medical - Extra"], ["Vitality"]]], ["Transport", [["eCharging"], ["Parking"], ["Maintenance"]]], ["Personal", [["Rentia"], ["Manie"], ["Food Luca"], ["Daycare Luca"], ["Haircut"]]], ["Bank Fees", [["Monthly Account Fees"], ["Transaction Fees"], ["Finance Charges"], ["Other"]]], ["Savings", [["Pocket Transfers"]]]];
 
 function makeRows(entries, parents = []) {
   return entries.map(([name, value]) => {
@@ -155,7 +155,8 @@ function render({preserveInputs = false} = {}) {
     [disposableIncomeLabel, netBudget, 'Actual', netActual],
     ['Expenses', netActual - balanceActual, 'Budget', netBudget - balanceBudget],
     ['Remaining cash', balanceActual, 'Budget', balanceBudget],
-    ['Pending deductions', entries.filter(transaction => transaction.pending).reduce((sum, transaction) => sum + transaction.cents, 0)]
+    ['Pending deductions', entries.filter(transaction => transaction.pending).reduce((sum, transaction) => sum + transaction.cents, 0)],
+    ['Savings', totals(rows.find(row => row.name === 'Savings'), budgets, actuals)[1]]
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
     const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
