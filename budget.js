@@ -164,14 +164,13 @@ function render({preserveInputs = false} = {}) {
     ['Budget Amount', balanceBudget],
     [disposableIncomeLabel, netBudget, 'Actual', netActual],
     ['Expenses', netActual - cashBeforeSavings, 'Budget', netBudget - balanceBudget],
-    ['Remaining cash', balanceActual, 'Budget', balanceBudget],
+    ['Available cash', balanceActual - reservedOpeningBalance, 'Budget', balanceBudget],
     ['Savings', savingsActual]
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
     const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
-    const cashDetails = label === 'Remaining cash'
-      ? `<small class="cash-detail">Reserved opening balance ${rand(reservedOpeningBalance)}</small>
-         <small class="cash-detail">Available cash ${rand(balanceActual - reservedOpeningBalance)}</small>`
+    const cashDetails = label === 'Available cash'
+      ? `<small class="cash-detail">Reserved opening balance ${rand(reservedOpeningBalance)}</small>`
       : '';
     return `<div class="metric"><p>${label}</p><strong>${rand(value)}</strong>${comparison}${cashDetails}</div>`;
   }).join('');
