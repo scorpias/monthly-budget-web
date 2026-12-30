@@ -128,15 +128,17 @@ function render({preserveInputs = false} = {}) {
       ? heading + (depth === 0 ? spacer() : '') + row.children.map(child => categoryLines(child, depth + 1)).join('')
       : heading;
   }
+  const savingsRow = rows.find(row => row.name === 'Savings');
+  const budgetRows = rows.filter(row => row !== savingsRow);
   const [[incomeBudget, incomeActual], [deductionBudget, deductionActual], ...expenses] =
-    rows.map(row => totals(row, budgets, actuals));
+    budgetRows.map(row => totals(row, budgets, actuals));
   const netBudget = incomeBudget - deductionBudget;
   const netActual = incomeActual - deductionActual;
   const [balanceBudget, balanceActual] = expenses.reduce(([budget, actual], [spendBudget, spendActual]) =>
     [budget - spendBudget, actual - spendActual], [netBudget, netActual]);
-  const budgetMarkup = rows.slice(0, 2).map(row => categoryLines(row)).join(spacer('section-gap'))
+  const budgetMarkup = budgetRows.slice(0, 2).map(row => categoryLines(row)).join(spacer('section-gap'))
     + spacer('section-gap') + line(disposableIncomeLabel, netBudget, netActual, 'subtotal')
-    + spacer('section-gap') + rows.slice(2).map(row => categoryLines(row)).join(spacer('section-gap'))
+    + spacer('section-gap') + budgetRows.slice(2).map(row => categoryLines(row)).join(spacer('section-gap'))
     + spacer('section-gap') + line('Remaining cash', balanceBudget, balanceActual, 'subtotal');
   const body = $('#budget');
   if (preserveInputs) {
@@ -160,7 +162,7 @@ function render({preserveInputs = false} = {}) {
     [disposableIncomeLabel, netBudget, 'Actual', netActual],
     ['Expenses', netActual - balanceActual, 'Budget', netBudget - balanceBudget],
     ['Remaining cash', balanceActual, 'Budget', balanceBudget],
-    ['Savings', totals(rows.find(row => row.name === 'Savings') ?? defaultRows.find(row => row.name === 'Savings'), budgets, actuals)[1]]
+    ['Savings', totals(savingsRow, budgets, actuals)[1]]
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
     const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
@@ -403,7 +405,9 @@ $('#file').addEventListener('change', async event => {
           <td>${escape(transaction.date)}</td><td>${escape(transaction.description)}${duplicate ? ' · Possible duplicate' : ''}</td>
           <td>${amount(Math.abs(transaction.signed))}</td>
           <td><select data-direction aria-label="Direction for row ${index + 1}"><option value="1">Credit</option><option value="-1" ${transaction.signed < 0 ? 'selected' : ''}>Debit</option></select></td>
-          <td><select data-category aria-label="Category for row ${index + 1}">${categoryOptions}</select></td><td>${transaction.pending ? 'Pending' : 'Posted'}</td></tr>`;
+          <td><select data-category aria-label="Category for row ${index + 1}">${/transfer (?:to|(?:received )?from) pocket\b/i.test(transaction.description)
+            ? categoryOptions.replace('<option value="Savings / Pocket Transfers">', '<option value="Savings / Pocket Transfers" selected>')
+            : categoryOptions}</select></td><td>${transaction.pending ? 'Pending' : 'Posted'}</td></tr>`;
       }).join('') + '</tbody></table>';
     commitImport.disabled = false;
   } catch (error) {
