@@ -154,7 +154,8 @@ function render({preserveInputs = false} = {}) {
     ['Budget Amount', balanceBudget],
     [disposableIncomeLabel, netBudget, 'Actual', netActual],
     ['Expenses', netActual - balanceActual, 'Budget', netBudget - balanceBudget],
-    ['Remaining cash', balanceActual, 'Budget', balanceBudget]
+    ['Remaining cash', balanceActual, 'Budget', balanceBudget],
+    ['Pending deductions', entries.filter(transaction => transaction.pending).reduce((sum, transaction) => sum + transaction.cents, 0)]
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
     const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
@@ -326,12 +327,14 @@ function statementRows(text) {
   const [head, ...records] = parseCsv(text, delimiter);
   const keys = (head ?? []).map(value => value.toLowerCase().replace(/[^a-z]/g, ''));
   const column = names => keys.findIndex(key => names.includes(key));
-  const date = column(['date', 'transactiondate', 'postingdate']);
+  const date = column(['date', 'postingdate', 'transactiondate']);
   const description = column(['description', 'transactiondescription', 'details', 'narrative', 'merchant']);
   const value = column(['amount', 'amountzar', 'amountr', 'transactionamount']);
+  const isCapitec = column(['postingdate']) >= 0 && column(['transactiondate']) >= 0 && column(['moneyin']) >= 0 && column(['moneyout']) >= 0;
   const debit = column(['debit', 'debits', 'moneyout', 'withdrawal']);
   const credit = column(['credit', 'credits', 'moneyin', 'deposit']);
-  if (date < 0 || description < 0 || (value < 0 && (debit < 0 || credit < 0))) {
+  const fee = column(['fee', 'fees', 'charge']);
+  if (date < 0 || description < 0 || (value < 0 && (debit < 0 || credit < 0) && !isCapitec)) {
     throw new Error('Use CSV headers Date, Description, Amount, or Date, Description, Debit, Credit.');
   }
   let skipped = 0;
@@ -342,14 +345,15 @@ function statementRows(text) {
     const formattedDate = parts ? `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}` : rawDate;
     const memo = record[description];
     const read = index => record[index] ? statementAmount(record[index]) : 0;
-    const signed = value >= 0 ? read(value) : Math.abs(read(credit)) - Math.abs(read(debit));
+    let signed = value >= 0 ? read(value) : Math.abs(read(credit)) - Math.abs(read(debit));
+    if (isCapitec) signed = Math.abs(read(credit)) - Math.abs(read(debit)) - Math.abs(read(fee));
     if (record.length !== head.length || !validDate(formattedDate) || !memo || !Number.isSafeInteger(signed)
-      || signed === 0 || (value < 0 && read(credit) && read(debit))) {
+      || (signed === 0 && !/insufficient funds|limit exceeded/i.test(memo)) || (value < 0 && read(credit) && read(debit))) {
       skipped++;
       continue;
     }
     const statementKey = JSON.stringify([formattedDate, memo.toLowerCase(), signed]);
-    transactions.push({date: formattedDate, description: memo, signed, statementKey});
+    transactions.push({date: formattedDate, description: memo, signed, statementKey, pending: /^\(pending\)/i.test(memo)});
   }
   return {transactions, skipped};
 }
@@ -385,7 +389,7 @@ $('#file').addEventListener('change', async event => {
       ? `${preview.length} rows to review.${skipped} Confirm the credit or debit direction and choose a category for each selected row. Possible duplicates start deselected.`
       : `No valid transactions found.${skipped}`;
     if (!preview.length) return;
-    review.innerHTML = '<table><thead><tr><th>Import</th><th>Date</th><th>Description</th><th>Amount (R)</th><th>Direction</th><th>Category</th></tr></thead><tbody>'
+    review.innerHTML = '<table><thead><tr><th>Import</th><th>Date</th><th>Description</th><th>Amount (R)</th><th>Direction</th><th>Category</th><th>Status</th></tr></thead><tbody>'
       + preview.map((transaction, index) => {
         const duplicate = seen.has(transaction.statementKey);
         seen.add(transaction.statementKey);
@@ -394,7 +398,7 @@ $('#file').addEventListener('change', async event => {
           <td>${escape(transaction.date)}</td><td>${escape(transaction.description)}${duplicate ? ' · Possible duplicate' : ''}</td>
           <td>${amount(Math.abs(transaction.signed))}</td>
           <td><select data-direction aria-label="Direction for row ${index + 1}"><option value="1">Credit</option><option value="-1" ${transaction.signed < 0 ? 'selected' : ''}>Debit</option></select></td>
-          <td><select data-category aria-label="Category for row ${index + 1}">${categoryOptions}</select></td></tr>`;
+          <td><select data-category aria-label="Category for row ${index + 1}">${categoryOptions}</select></td><td>${transaction.pending ? 'Pending' : 'Posted'}</td></tr>`;
       }).join('') + '</tbody></table>';
     commitImport.disabled = false;
   } catch (error) {
@@ -413,11 +417,11 @@ $('#import-form').addEventListener('submit', async event => {
     return;
   }
   const imported = selected.map(row => {
-    const {date, description, signed, statementKey} = preview[Number(row.dataset.index)];
+    const {date, description, signed, statementKey, pending} = preview[Number(row.dataset.index)];
     const category = row.querySelector('[data-category]').value;
     const direction = Number(row.querySelector('[data-direction]').value);
     const cents = Math.abs(signed) * direction * (categoryById.get(category).income ? 1 : -1);
-    return {id: crypto.randomUUID(), date, description, cents, category, statementKey};
+    return {id: crypto.randomUUID(), date, description, cents, category, statementKey, pending};
   });
   const periods = [...new Set(imported.map(transaction => transaction.date.slice(0, 7)))].sort();
   if (await save({...data, entries: [...data.entries, ...imported]}, `Imported ${imported.length} transaction(s) for ${periods.join(', ')}.`)) {
