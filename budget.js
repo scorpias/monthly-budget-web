@@ -1,0 +1,612 @@
+'use strict';
+
+const groups = [["Income", [["Salary"], ["Other income"]]], ["Deductions", [["Tax"], ["Other deductions"]]], ["Housing", [["Rent"], ["Electricity"]]], ["Day-to-Day", [["Groceries"], ["Store Accounts", []], ["Subscriptions", []]]]];
+
+function makeRows(entries, parents = []) {
+  return entries.map(([name, value]) => {
+    const path = [...parents, name];
+    return Array.isArray(value)
+      ? {name, id: path.join(' / '), income: path[0] === 'Income', children: makeRows(value, path)}
+      : {name, id: path.join(' / '), initial: Math.round((value || 0) * 100), income: path[0] === 'Income'};
+  });
+}
+const defaultRows = makeRows(groups);
+
+function treeItems(list, parents = []) {
+  return list.flatMap(row => {
+    const path = [...parents, row.name];
+    const item = {...row, depth: parents.length, path: path.join(' / ')};
+    return [item, ...treeItems(row.children ?? [], path)];
+  });
+}
+
+let rows;
+let categoryById;
+let categoryOptions;
+
+function loadCategories() {
+  rows = data.rows ?? defaultRows;
+  categoryById = new Map(treeItems(rows).filter(row => row.depth > 0).map(row => [row.id, row]));
+  categoryOptions = '<option value="">Choose a category</option>' + [...categoryById.values()].map(row =>
+    `<option value="${escape(row.id)}">${escape(row.path)}</option>`).join('');
+}
+
+const $ = selector => document.querySelector(selector);
+const month = $('#month');
+const entry = $('#entry');
+const form = $('#entry-form');
+const importer = $('#importer');
+const disposableIncomeLabel = 'Disposable income';
+const storageKey = 'monthly-budget.v1';
+const number = new Intl.NumberFormat('en-ZA', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const amount = cents => number.format(cents / 100);
+const rand = cents => `R ${amount(cents)}`;
+const colour = cents => cents <= 0 ? 'nonpositive' : 'positive';
+const escape = value => String(value).replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[char]);
+const today = new Date();
+const currentDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+let data = {budgets: {}, entries: []};
+let storageAvailable = true;
+try {
+  const saved = localStorage.getItem(storageKey);
+  if (saved) data = JSON.parse(saved);
+} catch {
+  storageAvailable = false;
+  $('#status').textContent = 'Saved data is unavailable. Changes cannot be saved in this browser session.';
+}
+month.value = currentDate.slice(0, 7);
+loadCategories();
+let editing = null;
+let preview = [];
+
+async function save(next, message = '', renderOptions) {
+  try {
+    if (cloud) {
+      next = {...next, rows: next.rows ?? rows};
+      await cloud.save(next);
+    }
+    else {
+      if (!storageAvailable) throw new Error('Browser storage is unavailable.');
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    }
+    data = next;
+    loadCategories();
+    $('#status').textContent = message;
+    render(renderOptions);
+    return true;
+  } catch (error) {
+    $('#status').textContent = error.message || 'The change could not be saved.';
+    return false;
+  }
+}
+
+function totals(row, budgets, actuals) {
+  if (!row.children) return [budgets[row.id] ?? row.initial, actuals.get(row.id) ?? 0];
+  return row.children.reduce(([budget, actual], child) => {
+    const [childBudget, childActual] = totals(child, budgets, actuals);
+    return [budget + childBudget, actual + childActual];
+  }, [0, actuals.get(row.id) ?? 0]);
+}
+
+function budgetInput(id, cents) {
+  return `<input class="budget-amount" type="number" step="0.01" min="0" required aria-label="Budget for ${escape(categoryById.get(id).path)}" data-budget="${escape(id)}" value="${(cents / 100).toFixed(2)}">`;
+}
+
+function actualInput(id, cents) {
+  return `<input class="budget-amount" type="number" step="0.01" required aria-label="Actual for ${escape(categoryById.get(id).path)}" data-actual="${escape(id)}" value="${(cents / 100).toFixed(2)}">`;
+}
+
+function render({preserveInputs = false} = {}) {
+  const period = month.value;
+  const budgets = data.budgets[period] ?? {};
+  const entries = data.entries.filter(transaction => transaction.date.startsWith(period + '-'));
+  const actuals = new Map();
+  for (const {category, cents} of entries) actuals.set(category, (actuals.get(category) ?? 0) + cents);
+  $('#period').textContent = new Intl.DateTimeFormat('en-ZA', {month: 'long', year: 'numeric'})
+    .format(new Date(period + '-01T12:00:00'));
+
+  function line(label, budget, actual, kind, budgetCell = amount(budget), actualCell = amount(actual)) {
+    const variance = actual - budget;
+    return `<tr class="${kind}"><th scope="row">${escape(label)}</th><td>${budgetCell}</td><td>${actualCell}</td><td class="${colour(variance)}">${amount(variance)}</td></tr>`;
+  }
+  const spacer = (size = '') => `<tr class="spacer ${size}" aria-hidden="true"><td colspan="4"></td></tr>`;
+  function categoryLines(row, depth = 0) {
+    const [budget, actual] = totals(row, budgets, actuals);
+    const level = `depth-${depth}`;
+    if (!row.children) return line(row.name, budget, actual, level, budgetInput(row.id, budget), actualInput(row.id, actual));
+    const heading = line(row.name, budget, actual, `group ${level}`,
+      amount(budget), depth > 0 ? actualInput(row.id, actual) : amount(actual));
+    return row.children.length
+      ? heading + spacer() + row.children.map(child => categoryLines(child, depth + 1)).join('')
+      : heading;
+  }
+  const [[incomeBudget, incomeActual], [deductionBudget, deductionActual], ...expenses] =
+    rows.map(row => totals(row, budgets, actuals));
+  const netBudget = incomeBudget - deductionBudget;
+  const netActual = incomeActual - deductionActual;
+  const [balanceBudget, balanceActual] = expenses.reduce(([budget, actual], [spendBudget, spendActual]) =>
+    [budget - spendBudget, actual - spendActual], [netBudget, netActual]);
+  const budgetMarkup = rows.slice(0, 2).map(row => categoryLines(row)).join(spacer('section-gap'))
+    + spacer('section-gap') + line(disposableIncomeLabel, netBudget, netActual, 'subtotal')
+    + spacer('section-gap') + rows.slice(2).map(row => categoryLines(row)).join(spacer('section-gap'))
+    + spacer('section-gap') + line('Remaining cash', balanceBudget, balanceActual, 'subtotal');
+  const body = $('#budget');
+  if (preserveInputs) {
+    const updated = document.createElement('tbody');
+    updated.innerHTML = budgetMarkup;
+    for (const [index, row] of Array.from(body.rows).entries()) {
+      if (row.classList.contains('spacer')) continue;
+      const replacement = updated.rows[index];
+      for (const column of [1, 2, 3]) {
+        const cell = row.cells[column];
+        const newCell = replacement.cells[column];
+        const input = cell.querySelector('input');
+        if (input) input.value = newCell.querySelector('input').value;
+        else cell.textContent = newCell.textContent;
+      }
+      row.cells[3].className = replacement.cells[3].className;
+    }
+  } else body.innerHTML = budgetMarkup;
+  const metrics = [
+    ['Budget Amount', balanceBudget],
+    [disposableIncomeLabel, netBudget, 'Actual', netActual],
+    ['Expenses', netActual - balanceActual, 'Budget', netBudget - balanceBudget],
+    ['Remaining cash', balanceActual, 'Budget', balanceBudget]
+  ];
+  $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
+    const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
+    return `<div class="metric"><p>${label}</p><strong>${rand(value)}</strong>${comparison}</div>`;
+  }).join('');
+  $('#transactions').innerHTML = entries.length
+    ? '<table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount (R)</th><th>Action</th></tr></thead><tbody>'
+      + entries.sort((first, second) => second.date.localeCompare(first.date)).map(transaction =>
+        `<tr><td>${escape(transaction.date)}</td><td>${escape(transaction.description)}</td><td>${escape(categoryById.get(transaction.category)?.path ?? transaction.category)}</td><td>${amount(transaction.cents)}</td><td><button type="button" data-edit="${escape(transaction.id)}">Edit</button> <button type="button" data-remove="${escape(transaction.id)}">Delete</button></td></tr>`).join('')
+      + '</tbody></table>'
+    : '<p class="empty">No transactions captured for this month.</p>';
+}
+
+function toCents(value) {
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
+  if (!match) return NaN;
+  const [, sign, whole, fraction = ''] = match;
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  return Number.isSafeInteger(cents) && cents <= 99999999999 ? (sign === '-' ? -cents : cents) : NaN;
+}
+
+function validDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return !Number.isNaN(+date) && date.toISOString().slice(0, 10) === value;
+}
+
+month.addEventListener('change', () => {
+  if (!/^\d{4}-\d{2}$/.test(month.value)) month.value = currentDate.slice(0, 7);
+  render();
+});
+
+async function saveActual(input) {
+  const category = input.dataset.actual;
+  const period = month.value;
+  const definition = categoryById.get(category);
+  const eligible = new Set(treeItems([definition]).map(row => row.id));
+  const actual = data.entries.reduce((total, transaction) => {
+    return transaction.date.startsWith(period + '-') && eligible.has(transaction.category)
+      ? total + transaction.cents : total;
+  }, 0);
+  const requested = toCents(input.value);
+  if (!input.validity.valid || !Number.isSafeInteger(requested)) {
+    input.value = (actual / 100).toFixed(2);
+    $('#status').textContent = 'Enter a valid rand amount with up to two decimal places.';
+    return;
+  }
+  const adjustment = data.entries.find(transaction =>
+    transaction.adjustment && transaction.category === category && transaction.date.startsWith(period + '-'));
+  const cents = requested - actual + (adjustment?.cents ?? 0);
+  const entries = data.entries.filter(transaction => transaction !== adjustment);
+  if (cents) entries.push({
+    id: adjustment?.id ?? crypto.randomUUID(),
+    date: adjustment?.date ?? (currentDate.startsWith(period + '-') ? currentDate : period + '-01'),
+    description: 'Manual adjustment',
+    category,
+    cents,
+    adjustment: true
+  });
+  if (!await save({...data, entries}, 'Actual saved.', {preserveInputs: true})) render({preserveInputs: true});
+}
+
+$('#budget').addEventListener('change', async event => {
+  const input = event.target;
+  if (input.dataset.actual) {
+    await saveActual(input);
+    return;
+  }
+  const id = input.dataset.budget;
+  if (!id) return;
+  const cents = toCents(input.value);
+  if (!input.validity.valid || !Number.isSafeInteger(cents)) {
+    input.value = ((data.budgets[month.value]?.[id] ?? categoryById.get(id).initial) / 100).toFixed(2);
+    $('#status').textContent = 'Enter a budget from R 0.00 to R 999 999 999.99 with up to two decimal places.';
+    return;
+  }
+  const period = month.value;
+  if (!await save({...data, budgets: {...data.budgets, [period]: {...data.budgets[period], [id]: cents}}}, 'Budget saved.', {preserveInputs: true})) render({preserveInputs: true});
+});
+
+function showEntry(transaction) {
+  editing = transaction?.id ?? null;
+  $('#entry-error').textContent = '';
+  form.reset();
+  form.elements.category.innerHTML = categoryOptions;
+  $('#entry-title').textContent = editing ? 'Edit transaction' : 'Add transaction';
+  form.elements.date.value = transaction?.date ?? (month.value === currentDate.slice(0, 7) ? currentDate : month.value + '-01');
+  form.elements.description.value = transaction?.description ?? '';
+  form.elements.category.value = transaction?.category ?? '';
+  form.elements.amount.value = transaction ? (transaction.cents / 100).toFixed(2) : '';
+  entry.showModal();
+}
+
+$('#add').addEventListener('click', () => showEntry());
+$('#transactions').addEventListener('click', async event => {
+  const {edit, remove} = event.target.dataset;
+  if (edit) showEntry(data.entries.find(transaction => transaction.id === edit));
+  if (remove && confirm('Delete this transaction?')) {
+    await save({...data, entries: data.entries.filter(transaction => transaction.id !== remove)}, 'Transaction deleted.');
+  }
+});
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const fields = new FormData(form);
+  const date = fields.get('date');
+  const description = fields.get('description').trim();
+  const category = fields.get('category');
+  const cents = toCents(fields.get('amount'));
+  if (!description || !validDate(date) || !categoryById.has(category) || !Number.isSafeInteger(cents) || cents === 0) {
+    $('#entry-error').textContent = 'Enter a valid date, description, category and a non-zero rand amount.';
+    return;
+  }
+  const original = data.entries.find(transaction => transaction.id === editing);
+  const transaction = {...original, id: editing ?? crypto.randomUUID(), date, description, category, cents};
+  if (date.slice(0, 7) !== original?.date.slice(0, 7) || category !== original?.category) delete transaction.adjustment;
+  const entries = editing ? data.entries.map(item => item.id === editing ? transaction : item) : [...data.entries, transaction];
+  if (await save({...data, entries}, `Transaction saved for ${date.slice(0, 7)}.`)) entry.close();
+  else $('#entry-error').textContent = $('#status').textContent;
+});
+document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+
+function parseCsv(text, delimiter) {
+  const records = [];
+  let record = [];
+  let field = '';
+  let quoted = false;
+  const source = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (quoted) {
+      if (character === '"' && source[index + 1] === '"') {
+        field += '"';
+        index++;
+      } else if (character === '"') quoted = false;
+      else field += character;
+    } else if (character === '"' && field.trim() === '') {
+      quoted = true;
+      field = '';
+    } else if (character === delimiter || character === '\n') {
+      record.push(field.trim());
+      field = '';
+      if (character === '\n') {
+        if (record.some(Boolean)) records.push(record);
+        record = [];
+      }
+    } else field += character;
+  }
+  if (quoted) throw new Error('The CSV contains an unclosed quoted field.');
+  record.push(field.trim());
+  if (record.some(Boolean)) records.push(record);
+  return records;
+}
+
+function statementAmount(text) {
+  let clean = text.trim().replace(/^R\s*/i, '').replace(/\s/g, '');
+  if (clean.startsWith('(') && clean.endsWith(')')) clean = '-' + clean.slice(1, -1);
+  const suffix = clean.match(/(DR|CR)$/i)?.[0].toUpperCase();
+  if (suffix) clean = clean.slice(0, -2);
+  if (/^[+-]?\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(clean)) clean = clean.replace(/,/g, '');
+  else if (/^[+-]?\d+,\d{1,2}$/.test(clean)) clean = clean.replace(',', '.');
+  const cents = toCents(clean);
+  return suffix ? Math.abs(cents) * (suffix === 'DR' ? -1 : 1) : cents;
+}
+
+function statementRows(text) {
+  const header = text.replace(/^\uFEFF/, '').split(/\r?\n/).find(line => line.trim()) ?? '';
+  const delimiter = [',', ';', '\t'].sort((left, right) =>
+    parseCsv(header, right)[0]?.length - parseCsv(header, left)[0]?.length)[0];
+  const [head, ...records] = parseCsv(text, delimiter);
+  const keys = (head ?? []).map(value => value.toLowerCase().replace(/[^a-z]/g, ''));
+  const column = names => keys.findIndex(key => names.includes(key));
+  const date = column(['date', 'transactiondate', 'postingdate']);
+  const description = column(['description', 'transactiondescription', 'details', 'narrative', 'merchant']);
+  const value = column(['amount', 'amountzar', 'amountr', 'transactionamount']);
+  const debit = column(['debit', 'debits', 'moneyout', 'withdrawal']);
+  const credit = column(['credit', 'credits', 'moneyin', 'deposit']);
+  if (date < 0 || description < 0 || (value < 0 && (debit < 0 || credit < 0))) {
+    throw new Error('Use CSV headers Date, Description, Amount, or Date, Description, Debit, Credit.');
+  }
+  let skipped = 0;
+  const transactions = [];
+  for (const record of records) {
+    const rawDate = record[date] ?? '';
+    const parts = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(rawDate);
+    const formattedDate = parts ? `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}` : rawDate;
+    const memo = record[description];
+    const read = index => record[index] ? statementAmount(record[index]) : 0;
+    const signed = value >= 0 ? read(value) : Math.abs(read(credit)) - Math.abs(read(debit));
+    if (record.length !== head.length || !validDate(formattedDate) || !memo || !Number.isSafeInteger(signed)
+      || signed === 0 || (value < 0 && read(credit) && read(debit))) {
+      skipped++;
+      continue;
+    }
+    const statementKey = JSON.stringify([formattedDate, memo.toLowerCase(), signed]);
+    transactions.push({date: formattedDate, description: memo, signed, statementKey});
+  }
+  return {transactions, skipped};
+}
+
+const importStatus = $('#import-status');
+const review = $('#review');
+const commitImport = $('#commit-import');
+let fileSequence = 0;
+$('#import').addEventListener('click', () => {
+  $('#import-form').reset();
+  fileSequence++;
+  preview = [];
+  review.innerHTML = '';
+  importStatus.textContent = '';
+  commitImport.disabled = true;
+  importer.showModal();
+});
+$('#file').addEventListener('change', async event => {
+  const sequence = ++fileSequence;
+  const file = event.target.files[0];
+  preview = [];
+  review.innerHTML = '';
+  importStatus.textContent = '';
+  commitImport.disabled = true;
+  if (!file) return;
+  try {
+    const result = statementRows(await file.text());
+    if (sequence !== fileSequence || !importer.open) return;
+    preview = result.transactions;
+    const seen = new Set(data.entries.map(transaction => transaction.statementKey));
+    const skipped = result.skipped ? ` ${result.skipped} row(s) skipped due to invalid dates, descriptions or amounts.` : '';
+    importStatus.textContent = preview.length
+      ? `${preview.length} rows to review.${skipped} Confirm the credit or debit direction and choose a category for each selected row. Possible duplicates start deselected.`
+      : `No valid transactions found.${skipped}`;
+    if (!preview.length) return;
+    review.innerHTML = '<table><thead><tr><th>Import</th><th>Date</th><th>Description</th><th>Amount (R)</th><th>Direction</th><th>Category</th></tr></thead><tbody>'
+      + preview.map((transaction, index) => {
+        const duplicate = seen.has(transaction.statementKey);
+        seen.add(transaction.statementKey);
+        return `<tr data-index="${index}">
+          <td><input type="checkbox" aria-label="Import row ${index + 1}" ${duplicate ? '' : 'checked'}></td>
+          <td>${escape(transaction.date)}</td><td>${escape(transaction.description)}${duplicate ? ' · Possible duplicate' : ''}</td>
+          <td>${amount(Math.abs(transaction.signed))}</td>
+          <td><select data-direction aria-label="Direction for row ${index + 1}"><option value="1">Credit</option><option value="-1" ${transaction.signed < 0 ? 'selected' : ''}>Debit</option></select></td>
+          <td><select data-category aria-label="Category for row ${index + 1}">${categoryOptions}</select></td></tr>`;
+      }).join('') + '</tbody></table>';
+    commitImport.disabled = false;
+  } catch (error) {
+    if (sequence === fileSequence && importer.open) importStatus.textContent = error.message;
+  }
+});
+$('#import-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const selected = [...review.querySelectorAll('[data-index]')].filter(row => row.querySelector('input').checked);
+  if (!selected.length) {
+    importStatus.textContent = 'Select at least one transaction to import.';
+    return;
+  }
+  if (selected.some(row => !categoryById.has(row.querySelector('[data-category]').value))) {
+    importStatus.textContent = 'Choose a category for every selected transaction.';
+    return;
+  }
+  const imported = selected.map(row => {
+    const {date, description, signed, statementKey} = preview[Number(row.dataset.index)];
+    const category = row.querySelector('[data-category]').value;
+    const direction = Number(row.querySelector('[data-direction]').value);
+    const cents = Math.abs(signed) * direction * (categoryById.get(category).income ? 1 : -1);
+    return {id: crypto.randomUUID(), date, description, cents, category, statementKey};
+  });
+  const periods = [...new Set(imported.map(transaction => transaction.date.slice(0, 7)))].sort();
+  if (await save({...data, entries: [...data.entries, ...imported]}, `Imported ${imported.length} transaction(s) for ${periods.join(', ')}.`)) {
+    if (!periods.includes(month.value)) month.value = periods.at(-1);
+    render();
+    importer.close();
+  } else importStatus.textContent = $('#status').textContent;
+});
+
+const categoryManager = $('#category-manager');
+const categoryForm = $('#category-form');
+const categoryStatus = $('#category-status');
+const categoryParent = categoryForm.elements.parent;
+
+function renderCategoryManager(preferredParent = '') {
+  const available = treeItems(rows).filter(row => row.depth < 2);
+  categoryParent.innerHTML = '<option value="@root">Top-level category</option>'
+    + available.map(row => `<option value="${escape(row.id)}">${escape(row.path)}</option>`).join('');
+  categoryParent.value = available.some(row => row.id === preferredParent) ? preferredParent : '@root';
+
+  function outline(list) {
+    if (!list.length) return '';
+    return '<ul>' + list.map(row => {
+      const canDelete = row.id !== 'Income' && row.id !== 'Deductions';
+      const remove = canDelete
+        ? `<button type="button" data-delete-category="${escape(row.id)}" aria-label="Delete ${escape(row.name)}">Delete</button>`
+        : '';
+      return `<li><div class="category-item"><span>${escape(row.name)}</span>${remove}</div>${outline(row.children ?? [])}</li>`;
+    }).join('') + '</ul>';
+  }
+  $('#category-tree').innerHTML = outline(rows);
+}
+
+function findBranch(list, id) {
+  for (const [index, row] of list.entries()) {
+    if (row.id === id) return {list, index, row};
+    const nested = findBranch(row.children ?? [], id);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+$('#manage-categories').addEventListener('click', () => {
+  categoryForm.reset();
+  categoryStatus.textContent = '';
+  renderCategoryManager();
+  categoryManager.showModal();
+});
+
+categoryForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const name = categoryForm.elements.name.value.trim();
+  if (!name) {
+    categoryStatus.textContent = 'Enter a category name.';
+    return;
+  }
+
+  const parentId = categoryParent.value;
+  const root = parentId === '@root';
+  const nextRows = structuredClone(rows);
+  const parent = root ? null : findBranch(nextRows, parentId);
+  if (!root && (!parent || treeItems(rows).find(row => row.id === parentId).depth >= 2)) return;
+
+  const siblings = root ? nextRows : parent.row.children ?? [];
+  if (siblings.some(row => row.name.toLowerCase() === name.toLowerCase())) {
+    categoryStatus.textContent = 'A category with that name already exists at this level.';
+    return;
+  }
+
+  const id = crypto.randomUUID();
+  const item = {id, name, income: parent?.row.income ?? false, initial: 0};
+  let selectedParent = parentId;
+  if (root) {
+    nextRows.push({...item, children: []});
+    selectedParent = id;
+  } else if (parent.row.children) {
+    parent.row.children.push(item);
+  } else {
+    // Keep the existing line ID so its budgets and transactions carry into General.
+    const general = {...parent.row, name: name.toLowerCase() === 'general' ? 'Unallocated' : 'General'};
+    const parentGroup = {...parent.row, id: crypto.randomUUID(), children: [general, item]};
+    parent.list[parent.index] = parentGroup;
+    selectedParent = parentGroup.id;
+  }
+
+  if (await save({...data, rows: nextRows}, 'Category added.')) {
+    categoryForm.elements.name.value = '';
+    renderCategoryManager(selectedParent);
+    categoryStatus.textContent = 'Category added.';
+  } else categoryStatus.textContent = $('#status').textContent;
+});
+
+$('#category-tree').addEventListener('click', async event => {
+  const id = event.target.dataset.deleteCategory;
+  if (!id || id === 'Income' || id === 'Deductions') return;
+  const nextRows = structuredClone(rows);
+  const branch = findBranch(nextRows, id);
+  if (!branch) return;
+  const removedIds = new Set(treeItems([branch.row]).map(row => row.id));
+  const entries = data.entries.filter(transaction => !removedIds.has(transaction.category));
+  const count = data.entries.length - entries.length;
+  const message = `Delete "${branch.row.name}" and any categories under it? This removes their budget amounts across all months and deletes ${count} linked transaction(s).`;
+  if (!confirm(message)) return;
+  branch.list.splice(branch.index, 1);
+  const budgets = Object.fromEntries(Object.entries(data.budgets).map(([period, budget]) =>
+    [period, Object.fromEntries(Object.entries(budget).filter(([key]) => !removedIds.has(key)))]));
+  if (await save({...data, rows: nextRows, budgets, entries}, 'Category deleted.')) {
+    renderCategoryManager(categoryParent.value);
+    categoryStatus.textContent = 'Category deleted.';
+  } else categoryStatus.textContent = $('#status').textContent;
+});
+
+function validateSnapshot(candidate) {
+  const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 300
+    && !['__proto__', 'prototype', 'constructor'].includes(value);
+  const validMoney = value => Number.isSafeInteger(value);
+  const fail = () => { throw new Error('Invalid budget backup or cloud data.'); };
+  const categoryIds = new Set();
+
+  function checkRows(list, depth = 0) {
+    if (!Array.isArray(list) || depth > 2) fail();
+    for (const row of list) {
+      if (!row || !validId(row.id) || categoryIds.has(row.id)
+        || typeof row.name !== 'string' || !row.name.trim()) fail();
+      categoryIds.add(row.id);
+      if (row.children !== undefined) checkRows(row.children, depth + 1);
+      else if (!validMoney(row.initial) || row.initial < 0 || depth === 0) fail();
+    }
+  }
+
+  if (!candidate || !candidate.budgets || typeof candidate.budgets !== 'object'
+    || Array.isArray(candidate.budgets) || !Array.isArray(candidate.entries)) fail();
+  const restoredRows = candidate.rows ?? defaultRows;
+  checkRows(restoredRows);
+  if (restoredRows[0]?.id !== 'Income' || restoredRows[1]?.id !== 'Deductions') fail();
+  for (const [period, values] of Object.entries(candidate.budgets)) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || !values
+      || typeof values !== 'object' || Array.isArray(values)) fail();
+    for (const [id, value] of Object.entries(values)) {
+      if (!validId(id) || !validMoney(value) || value < 0) fail();
+    }
+  }
+  const ids = new Set();
+  for (const entry of candidate.entries) {
+    if (!entry || !validId(entry.id) || ids.has(entry.id) || !categoryIds.has(entry.category)
+      || typeof entry.date !== 'string' || !validDate(entry.date) || typeof entry.description !== 'string'
+      || !validMoney(entry.cents)) fail();
+    ids.add(entry.id);
+  }
+  return {budgets: candidate.budgets, entries: candidate.entries, rows: restoredRows};
+}
+
+$('#backup-download').addEventListener('click', () => {
+  const contents = JSON.stringify({...data, rows});
+  const url = URL.createObjectURL(new Blob([contents], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `monthly-budget-${currentDate}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+$('#backup-restore').addEventListener('click', () => $('#backup-file').click());
+$('#backup-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const snapshot = validateSnapshot(JSON.parse(await file.text()));
+    if (!confirm('Replace the current budget, categories and transactions with this backup?')) return;
+    await save(snapshot, 'Budget backup restored.');
+  } catch (error) {
+    $('#status').textContent = error.message;
+  }
+});
+
+const cloud = initialiseBudgetCloud({
+  show(snapshot) {
+    data = snapshot;
+    loadCategories();
+    render();
+  },
+  clear() {
+    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    data = {budgets: {}, entries: []};
+    loadCategories();
+    render();
+  },
+  getSnapshot: () => ({budgets: {}, entries: [], rows: defaultRows}),
+  validateSnapshot
+});
+
+render();

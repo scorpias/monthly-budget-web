@@ -1,0 +1,74 @@
+:root{font-family:system-ui,sans-serif;color:#172f2b;background:#f3f6f3;font-synthesis:none;--line:#dce5df;--muted:#4e635c;--accent:#195a48;--green:#11613c;--red:#a22731}
+*{box-sizing:border-box}
+body{margin:0}
+.masthead{background:#173c34;color:white}
+.bar,main{max-width:1100px;margin:auto;padding-inline:28px}
+.bar,.intro,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bar{min-height:68px}
+.bar label{display:flex;align-items:center;gap:10px}
+main{padding-block:34px 50px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(1.9rem,4vw,2.7rem);letter-spacing:-.045em}
+h2{font-size:1.15rem}
+p{color:var(--muted);line-height:1.45}
+#period{margin-top:5px}
+#status:empty,#import-status:empty{display:none}
+#status{margin-top:12px}
+.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:24px 0}
+.metric,.panel{background:white;border:1px solid var(--line);border-radius:14px}
+.metric{padding:17px}
+.metric strong{display:block;font-size:clamp(1rem,3vw,1.6rem);margin:5px 0;font-variant-numeric:tabular-nums}
+.metric small{color:var(--muted)}
+.panel{margin-top:20px;overflow:hidden}
+.panel-head{padding:17px 19px}
+.panel-head p{font-size:.9rem;margin-top:4px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px 16px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead{background:#f3f7f4;color:var(--muted);font-size:.85rem}
+tbody th{font-weight:500}
+.group{background:#edf4ef}
+.group th,.subtotal th{font-weight:700}
+.depth-1 th{padding-left:32px}
+.depth-2 th{padding-left:50px}
+.spacer td{height:7px;padding:0;background:white}
+.section-gap td{height:20px;background:#f6f8f6}
+.category-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.category-head button{flex-shrink:0}
+.category-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.category-fields select,.category-fields input{width:100%}
+#category-tree{max-height:40vh;overflow:auto;border-block:1px solid var(--line)}
+#category-tree ul{list-style:none;margin:0;padding-left:18px}
+#category-tree>ul{padding-left:0}
+.category-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
+.category-item button{font-size:.85rem}
+.metric:nth-child(3){margin-left:12px}
+.subtotal{background:#dfebe4;font-weight:700}
+.nonpositive{color:var(--green)}
+.positive{color:var(--red)}
+button,input,select{font:inherit}
+button,input,select{border:1px solid #a7bdb2;border-radius:7px;padding:7px 9px;background:white;color:#172f2b}
+button{cursor:pointer;font-weight:650}
+button:disabled{opacity:.55;cursor:default}
+.primary{background:var(--accent);border-color:var(--accent);color:white}
+:focus-visible{outline:2px solid #228163;outline-offset:2px}
+.budget-amount{width:8.1rem;text-align:right;font-variant-numeric:tabular-nums}
+.empty{padding:15px 19px;border-top:1px solid var(--line)}
+dialog{width:min(790px,calc(100% - 24px));max-height:90vh;border:1px solid var(--line);border-radius:14px;padding:22px;color:inherit}
+dialog::backdrop{background:#102a24aa}
+#entry{max-width:450px}
+dialog form{display:grid;gap:13px}
+dialog label{display:grid;gap:5px}
+dialog .actions{justify-content:flex-end;flex-wrap:wrap}
+#review{max-height:42vh}
+#review table{min-width:550px}
+#transactions td:nth-child(2){white-space:normal;min-width:130px;overflow-wrap:anywhere}
+@media(max-width:640px){.bar,main{padding-inline:13px}.bar label{font-size:0}.bar input{font-size:.85rem}.intro{align-items:flex-start;flex-direction:column}.summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metric:nth-child(3){margin-left:0}.category-head{align-items:flex-start;flex-direction:column}.metric{padding:8px}.metric small{font-size:.72rem}.panel-head{padding:12px}th,td{padding:7px 6px}.depth-1 th{padding-left:15px;white-space:normal}.depth-2 th{padding-left:25px;white-space:normal}.budget-amount{width:5.8rem;padding:5px}table{font-size:.82rem}}
+
+.cloud{max-width:1100px;margin:18px auto 0;padding:0 28px}
+.cloud form{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}
+.cloud label{display:grid;gap:4px}
+.cloud .actions{justify-content:flex-start;margin-top:8px}
+[hidden]{display:none!important}
+.backup-actions{flex-wrap:wrap}
