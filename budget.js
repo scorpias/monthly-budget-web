@@ -26,6 +26,10 @@ let categoryOptions;
 
 function loadCategories() {
   rows = data.rows ?? defaultRows;
+  if (!rows.some(row => row.name === 'Savings')) {
+    rows = [...rows, structuredClone(defaultRows.find(row => row.name === 'Savings'))];
+    data = {...data, rows};
+  }
   categoryById = new Map(treeItems(rows).filter(row => row.depth > 0).map(row => [row.id, row]));
   categoryOptions = '<option value="">Choose a category</option>' + [...categoryById.values()].map(row =>
     `<option value="${escape(row.id)}">${escape(row.path)}</option>`).join('');
