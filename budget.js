@@ -160,7 +160,6 @@ function render({preserveInputs = false} = {}) {
     [disposableIncomeLabel, netBudget, 'Actual', netActual],
     ['Expenses', netActual - balanceActual, 'Budget', netBudget - balanceBudget],
     ['Remaining cash', balanceActual, 'Budget', balanceBudget],
-    ['Pending deductions', entries.filter(transaction => transaction.pending).reduce((sum, transaction) => sum + transaction.cents, 0)],
     ['Savings', totals(rows.find(row => row.name === 'Savings') ?? defaultRows.find(row => row.name === 'Savings'), budgets, actuals)[1]]
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
