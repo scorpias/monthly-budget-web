@@ -88,6 +88,7 @@ async function save(next, message = '', renderOptions) {
 }
 
 function totals(row, budgets, actuals) {
+  if (!row) return [0, 0];
   if (!row.children) return [budgets[row.id] ?? row.initial, actuals.get(row.id) ?? 0];
   return row.children.reduce(([budget, actual], child) => {
     const [childBudget, childActual] = totals(child, budgets, actuals);
@@ -160,7 +161,7 @@ function render({preserveInputs = false} = {}) {
     ['Expenses', netActual - balanceActual, 'Budget', netBudget - balanceBudget],
     ['Remaining cash', balanceActual, 'Budget', balanceBudget],
     ['Pending deductions', entries.filter(transaction => transaction.pending).reduce((sum, transaction) => sum + transaction.cents, 0)],
-    ['Savings', totals(rows.find(row => row.name === 'Savings'), budgets, actuals)[1]]
+    ['Savings', totals(rows.find(row => row.name === 'Savings') ?? defaultRows.find(row => row.name === 'Savings'), budgets, actuals)[1]]
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
     const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
