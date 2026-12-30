@@ -81,3 +81,5 @@ dialog .actions{justify-content:flex-end;flex-wrap:wrap}
 #budget tr.group.depth-1 > td{background-color:#fff!important;color:#182f4a}
 #budget tr.group.depth-1 th{border-left:0;font-weight:500}
 #budget tr.depth-2 > th{color:#182f4a}
+
+.metric .cash-detail{display:block}

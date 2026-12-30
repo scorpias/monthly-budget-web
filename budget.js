@@ -40,6 +40,7 @@ const month = $('#month');
 const entry = $('#entry');
 const form = $('#entry-form');
 const importer = $('#importer');
+const reservedOpeningBalance = 3000;
 const disposableIncomeLabel = 'Disposable income';
 const storageKey = 'monthly-budget.v1';
 const number = new Intl.NumberFormat('en-ZA', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -168,7 +169,11 @@ function render({preserveInputs = false} = {}) {
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
     const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
-    return `<div class="metric"><p>${label}</p><strong>${rand(value)}</strong>${comparison}</div>`;
+    const cashDetails = label === 'Remaining cash'
+      ? `<small class="cash-detail">Reserved opening balance ${rand(reservedOpeningBalance)}</small>
+         <small class="cash-detail">Available cash ${rand(balanceActual - reservedOpeningBalance)}</small>`
+      : '';
+    return `<div class="metric"><p>${label}</p><strong>${rand(value)}</strong>${comparison}${cashDetails}</div>`;
   }).join('');
   $('#transactions').innerHTML = entries.length
     ? '<table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount (R)</th><th>Action</th></tr></thead><tbody>'
