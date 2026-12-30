@@ -75,3 +75,5 @@ dialog .actions{justify-content:flex-end;flex-wrap:wrap}
 
 .group.depth-1 th{border-left:3px solid #82a8df}
 .depth-2 th{color:#486079}
+.group.depth-1{background:white}
+.group.depth-1 th{font-weight:600}
