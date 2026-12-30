@@ -118,7 +118,7 @@ function render({preserveInputs = false} = {}) {
     const level = `depth-${depth}`;
     if (!row.children) return line(row.name, budget, actual, level, budgetInput(row.id, budget), actualInput(row.id, actual));
     const heading = line(row.name, budget, actual, `group ${level}`,
-      amount(budget), depth > 0 ? actualInput(row.id, actual) : amount(actual));
+      amount(budget), amount(actual));
     return row.children.length
       ? heading + (depth === 0 ? spacer() : '') + row.children.map(child => categoryLines(child, depth + 1)).join('')
       : heading;
