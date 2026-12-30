@@ -134,8 +134,10 @@ function render({preserveInputs = false} = {}) {
     budgetRows.map(row => totals(row, budgets, actuals));
   const netBudget = incomeBudget - deductionBudget;
   const netActual = incomeActual - deductionActual;
-  const [balanceBudget, balanceActual] = expenses.reduce(([budget, actual], [spendBudget, spendActual]) =>
+  const [, savingsActual] = totals(savingsRow, budgets, actuals);
+  const [balanceBudget, cashBeforeSavings] = expenses.reduce(([budget, actual], [spendBudget, spendActual]) =>
     [budget - spendBudget, actual - spendActual], [netBudget, netActual]);
+  const balanceActual = cashBeforeSavings - savingsActual;
   const budgetMarkup = budgetRows.slice(0, 2).map(row => categoryLines(row)).join(spacer('section-gap'))
     + spacer('section-gap') + line(disposableIncomeLabel, netBudget, netActual, 'subtotal')
     + spacer('section-gap') + budgetRows.slice(2).map(row => categoryLines(row)).join(spacer('section-gap'))
@@ -160,9 +162,9 @@ function render({preserveInputs = false} = {}) {
   const metrics = [
     ['Budget Amount', balanceBudget],
     [disposableIncomeLabel, netBudget, 'Actual', netActual],
-    ['Expenses', netActual - balanceActual, 'Budget', netBudget - balanceBudget],
+    ['Expenses', netActual - cashBeforeSavings, 'Budget', netBudget - balanceBudget],
     ['Remaining cash', balanceActual, 'Budget', balanceBudget],
-    ['Savings', totals(savingsRow, budgets, actuals)[1]]
+    ['Savings', savingsActual]
   ];
   $('#summary').innerHTML = metrics.map(([label, value, comparisonLabel, comparisonValue]) => {
     const comparison = comparisonLabel ? `<small>${comparisonLabel} ${rand(comparisonValue)}</small>` : '';
