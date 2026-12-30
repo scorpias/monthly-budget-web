@@ -1,6 +1,6 @@
 'use strict';
 
-const groups = [["Income", [["Salary"], ["Other income"]]], ["Deductions", [["Tax"], ["Other deductions"]]], ["Housing", [["Rent"], ["Electricity"]]], ["Day-to-Day", [["Groceries"], ["Store Accounts", []], ["Subscriptions", []]]]];
+const groups = [["Income", [["Salary Gross 15th"], ["Salary Gross Month-End"], ["Loans"], ["Other"], ["Reimbursive Expenses"]]], ["Deductions", [["Tax"]]], ["Housing", [["Rent"], ["Electricity"]]], ["Day-to-Day", [["Cash Withdrawal"], ["Online Shopping"], ["Store Accounts", [["PayJustNow"], ["Stitch"]]], ["Subscriptions", [["Google"], ["iCloud"], ["Apple Music"], ["Disney+"], ["ChatGPT"]]], ["Groceries"], ["Take aways"], ["Expenses Other"]]], ["Communication", [["Vodacom"], ["MTN"], ["ISP - Afrihost"]]], ["Insurance", [["Omart"], ["Outsurance"], ["Medical"], ["Medical - Extra"], ["Vitality"]]], ["Transport", [["eCharging"], ["Parking"], ["Maintenance"]]], ["Personal", [["Rentia"], ["Manie"], ["Food Luca"], ["Daycare Luca"], ["Haircut"]]], ["Bank Fees", [["Monthly Account Fees"], ["Transaction Fees"], ["Finance Charges"], ["Other"]]]];
 
 function makeRows(entries, parents = []) {
   return entries.map(([name, value]) => {
