@@ -87,3 +87,5 @@ dialog .actions{justify-content:flex-end;flex-wrap:wrap}
 #budget tr.depth-2 > th{color:#182f4a}
 
 .metric .cash-detail{display:block}
+
+.transaction-dates{justify-content:flex-start;flex-wrap:wrap}

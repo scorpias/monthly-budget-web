@@ -196,13 +196,35 @@ function render({preserveInputs = false} = {}) {
       : '';
     return `<div class="metric"><p>${label}</p><strong>${rand(value)}</strong>${comparison}${cashDetails}</div>`;
   }).join('');
+  renderTransactions();
+}
+
+function renderTransactions() {
+  const from = $('#transactions-from').value;
+  const to = $('#transactions-to').value;
+  const hasRange = Boolean(from || to);
+  const reversed = from && to && from > to;
+  const entries = reversed ? [] : data.entries.filter(({date}) => hasRange
+    ? (!from || date >= from) && (!to || date <= to)
+    : date.startsWith(month.value + '-'));
+  $('#transactions-filter-status').textContent = reversed
+    ? 'From must be on or before To.'
+    : `${entries.length} transaction(s) ${hasRange ? 'in the selected date range' : 'for the budget month'}.`;
   $('#transactions').innerHTML = entries.length
     ? '<table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount (R)</th><th>Action</th></tr></thead><tbody>'
       + entries.sort((first, second) => second.date.localeCompare(first.date)).map(transaction =>
         `<tr><td>${escape(transaction.date)}</td><td>${escape(transaction.description)}</td><td>${escape(categoryById.get(transaction.category)?.path ?? transaction.category)}</td><td>${amount(transaction.cents)}</td><td><button type="button" data-edit="${escape(transaction.id)}">Edit</button> <button type="button" data-remove="${escape(transaction.id)}">Delete</button></td></tr>`).join('')
       + '</tbody></table>'
-    : '<p class="empty">No transactions captured for this month.</p>';
+    : '<p class="empty">No transactions in this view.</p>';
 }
+
+$('#transactions-from').addEventListener('change', renderTransactions);
+$('#transactions-to').addEventListener('change', renderTransactions);
+$('#transactions-reset').addEventListener('click', () => {
+  $('#transactions-from').value = '';
+  $('#transactions-to').value = '';
+  renderTransactions();
+});
 
 function toCents(value) {
   const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
