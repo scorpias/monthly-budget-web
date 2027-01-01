@@ -123,13 +123,27 @@ $('#cash-reserve').addEventListener('click', async () => {
 
 function render({preserveInputs = false} = {}) {
   const period = month.value;
-  const budgets = budgetsFor(period);
+  const from = $('#transactions-from').value;
+  const to = $('#transactions-to').value;
+  const range = validDate(from) && validDate(to) && from <= to;
+  const firstDay = range ? from : period + '-01';
+  const budgets = range ? budgetsForRange(from, to) : budgetsFor(period);
   const reservedOpeningBalance = data.reservedOpeningBalance ?? defaultOpeningReserve;
-  const entries = data.entries.filter(transaction => transaction.date.startsWith(period + '-'));
+  const entries = data.entries.filter(({date}) => range
+    ? date >= from && date <= to
+    : date.startsWith(period + '-'));
   const actuals = new Map();
   for (const {category, cents} of entries) actuals.set(category, (actuals.get(category) ?? 0) + cents);
-  $('#period').textContent = new Intl.DateTimeFormat('en-ZA', {month: 'long', year: 'numeric'})
-    .format(new Date(period + '-01T12:00:00'));
+  const dateLabel = new Intl.DateTimeFormat('en-ZA', {day: 'numeric', month: 'long', year: 'numeric'});
+  $('#period').textContent = range
+    ? dateLabel.formatRange(new Date(from + 'T12:00:00'), new Date(to + 'T12:00:00'))
+    : new Intl.DateTimeFormat('en-ZA', {month: 'long', year: 'numeric'})
+      .format(new Date(period + '-01T12:00:00'));
+  $('#transactions-filter-status').textContent = range
+    ? 'Budgets include each month in the range. Use budget month to edit individual lines.'
+    : from && to ? 'From must be on or before To. Showing the budget month.'
+    : from || to ? 'Choose both dates to view the range. Showing the budget month.'
+    : '';
 
   function line(label, budget, actual, kind, budgetCell = amount(budget), actualCell = amount(actual), higherIsBetter = false) {
     const variance = actual - budget;
@@ -139,7 +153,9 @@ function render({preserveInputs = false} = {}) {
   function categoryLines(row, depth = 0, higherIsBetter = row.id === 'Income') {
     const [budget, actual] = totals(row, budgets, actuals);
     const level = `depth-${depth}`;
-    if (!row.children) return line(row.name, budget, actual, level, budgetInput(row.id, budget), actualInput(row.id, actual), higherIsBetter);
+    if (!row.children) return line(row.name, budget, actual, level,
+      range ? amount(budget) : budgetInput(row.id, budget),
+      range ? amount(actual) : actualInput(row.id, actual), higherIsBetter);
     const heading = line(row.name, budget, actual, `group ${level}`,
       amount(budget), amount(actual), higherIsBetter);
     return row.children.length
@@ -157,7 +173,7 @@ function render({preserveInputs = false} = {}) {
     [budget - spendBudget, actual - spendActual], [netBudget, netActual]);
   const openingCash = data.entries.reduce((total, entry) => {
     const category = categoryById.get(entry.category);
-    if (!category || entry.date.slice(0, 7) >= period) return total;
+    if (!category || entry.date >= firstDay) return total;
     return total + (category.income ? entry.cents : -entry.cents);
   }, 0);
   const balanceActual = openingCash + cashBeforeSavings - savingsActual;
@@ -196,20 +212,24 @@ function render({preserveInputs = false} = {}) {
       : '';
     return `<div class="metric"><p>${label}</p><strong>${rand(value)}</strong>${comparison}${cashDetails}</div>`;
   }).join('');
-  renderTransactions();
+  renderTransactions(entries);
 }
 
-function renderTransactions() {
-  const from = $('#transactions-from').value;
-  const to = $('#transactions-to').value;
-  const hasRange = Boolean(from || to);
-  const reversed = from && to && from > to;
-  const entries = reversed ? [] : data.entries.filter(({date}) => hasRange
-    ? (!from || date >= from) && (!to || date <= to)
-    : date.startsWith(month.value + '-'));
-  $('#transactions-filter-status').textContent = reversed
-    ? 'From must be on or before To.'
-    : `${entries.length} transaction(s) ${hasRange ? 'in the selected date range' : 'for the budget month'}.`;
+function budgetsForRange(from, to) {
+  const start = new Date(from.slice(0, 7) + '-01T12:00:00Z');
+  const end = new Date(to.slice(0, 7) + '-01T12:00:00Z');
+  const lines = [...categoryById.values()].filter(row => !row.children);
+  const combined = {};
+  for (; start <= end; start.setUTCMonth(start.getUTCMonth() + 1)) {
+    const monthBudgets = budgetsFor(start.toISOString().slice(0, 7));
+    for (const row of lines) {
+      combined[row.id] = (combined[row.id] ?? 0) + (monthBudgets[row.id] ?? row.initial);
+    }
+  }
+  return combined;
+}
+
+function renderTransactions(entries) {
   $('#transactions').innerHTML = entries.length
     ? '<table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount (R)</th><th>Action</th></tr></thead><tbody>'
       + entries.sort((first, second) => second.date.localeCompare(first.date)).map(transaction =>
@@ -218,12 +238,12 @@ function renderTransactions() {
     : '<p class="empty">No transactions in this view.</p>';
 }
 
-$('#transactions-from').addEventListener('change', renderTransactions);
-$('#transactions-to').addEventListener('change', renderTransactions);
+$('#transactions-from').addEventListener('change', () => render());
+$('#transactions-to').addEventListener('change', () => render());
 $('#transactions-reset').addEventListener('click', () => {
   $('#transactions-from').value = '';
   $('#transactions-to').value = '';
-  renderTransactions();
+  render();
 });
 
 function toCents(value) {
