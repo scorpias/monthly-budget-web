@@ -62,7 +62,7 @@ try {
   storageAvailable = false;
   $('#status').textContent = 'Saved data is unavailable. Changes cannot be saved in this browser session.';
 }
-month.value = currentDate.slice(0, 7);
+month.value = budgetPeriod(currentDate);
 loadCategories();
 let editing = null;
 let preview = [];
@@ -121,6 +121,18 @@ $('#cash-reserve').addEventListener('click', async () => {
   await save({...data, reservedOpeningBalance: cents}, 'Cash reserve saved.');
 });
 
+function budgetPeriod(date) {
+  const value = new Date(date + 'T12:00:00Z');
+  if (value.getUTCDate() < 10) value.setUTCMonth(value.getUTCMonth() - 1);
+  return value.toISOString().slice(0, 7);
+}
+
+function periodBounds(period) {
+  const end = new Date(period + '-09T12:00:00Z');
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  return {from: period + '-10', to: end.toISOString().slice(0, 10)};
+}
+
 function render({preserveInputs = false} = {}) {
   const period = month.value;
   const fromInput = $('#transactions-from').value.trim();
@@ -128,19 +140,19 @@ function render({preserveInputs = false} = {}) {
   const from = rangeDate(fromInput);
   const to = rangeDate(toInput);
   const range = validDate(from) && validDate(to) && from <= to;
-  const firstDay = range ? from : period + '-01';
+  const bounds = periodBounds(period);
+  const firstDay = range ? from : bounds.from;
   const budgets = range ? budgetsForRange(from, to) : budgetsFor(period);
   const reservedOpeningBalance = data.reservedOpeningBalance ?? defaultOpeningReserve;
   const entries = data.entries.filter(({date}) => range
     ? date >= from && date <= to
-    : date.startsWith(period + '-'));
+    : date >= bounds.from && date <= bounds.to);
   const actuals = new Map();
   for (const {category, cents} of entries) actuals.set(category, (actuals.get(category) ?? 0) + cents);
   const dateLabel = new Intl.DateTimeFormat('en-ZA', {day: 'numeric', month: 'long', year: 'numeric'});
   $('#period').textContent = range
     ? dateLabel.formatRange(new Date(from + 'T12:00:00'), new Date(to + 'T12:00:00'))
-    : new Intl.DateTimeFormat('en-ZA', {month: 'long', year: 'numeric'})
-      .format(new Date(period + '-01T12:00:00'));
+    : dateLabel.formatRange(new Date(bounds.from + 'T12:00:00'), new Date(bounds.to + 'T12:00:00'));
   $('#transactions-filter-status').textContent = range
     ? 'Budgets include each month in the range. Use budget month to edit individual lines.'
     : from && to ? 'From must be on or before To. Showing the budget month.'
@@ -219,8 +231,8 @@ function render({preserveInputs = false} = {}) {
 }
 
 function budgetsForRange(from, to) {
-  const start = new Date(from.slice(0, 7) + '-01T12:00:00Z');
-  const end = new Date(to.slice(0, 7) + '-01T12:00:00Z');
+  const start = new Date(budgetPeriod(from) + '-01T12:00:00Z');
+  const end = new Date(budgetPeriod(to) + '-01T12:00:00Z');
   const lines = [...categoryById.values()].filter(row => !row.children);
   const combined = {};
   for (; start <= end; start.setUTCMonth(start.getUTCMonth() + 1)) {
@@ -274,7 +286,7 @@ function validDate(value) {
 }
 
 month.addEventListener('change', () => {
-  if (!/^\d{4}-\d{2}$/.test(month.value)) month.value = currentDate.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(month.value)) month.value = budgetPeriod(currentDate);
   render();
 });
 
@@ -284,7 +296,7 @@ async function saveActual(input) {
   const definition = categoryById.get(category);
   const eligible = new Set(treeItems([definition]).map(row => row.id));
   const actual = data.entries.reduce((total, transaction) => {
-    return transaction.date.startsWith(period + '-') && eligible.has(transaction.category)
+    return budgetPeriod(transaction.date) === period && eligible.has(transaction.category)
       ? total + transaction.cents : total;
   }, 0);
   const requested = toCents(input.value);
@@ -294,12 +306,12 @@ async function saveActual(input) {
     return;
   }
   const adjustment = data.entries.find(transaction =>
-    transaction.adjustment && transaction.category === category && transaction.date.startsWith(period + '-'));
+    transaction.adjustment && transaction.category === category && budgetPeriod(transaction.date) === period);
   const cents = requested - actual + (adjustment?.cents ?? 0);
   const entries = data.entries.filter(transaction => transaction !== adjustment);
   if (cents) entries.push({
     id: adjustment?.id ?? crypto.randomUUID(),
-    date: adjustment?.date ?? (currentDate.startsWith(period + '-') ? currentDate : period + '-01'),
+    date: adjustment?.date ?? (budgetPeriod(currentDate) === period ? currentDate : period + '-10'),
     description: 'Manual adjustment',
     category,
     cents,
@@ -332,7 +344,7 @@ function showEntry(transaction) {
   form.reset();
   form.elements.category.innerHTML = categoryOptions;
   $('#entry-title').textContent = editing ? 'Edit transaction' : 'Add transaction';
-  form.elements.date.value = transaction?.date ?? (month.value === currentDate.slice(0, 7) ? currentDate : month.value + '-01');
+  form.elements.date.value = transaction?.date ?? (month.value === budgetPeriod(currentDate) ? currentDate : month.value + '-10');
   form.elements.description.value = transaction?.description ?? '';
   form.elements.category.value = transaction?.category ?? '';
   form.elements.amount.value = transaction ? (transaction.cents / 100).toFixed(2) : '';
@@ -582,7 +594,7 @@ $('#import-form').addEventListener('submit', async event => {
     }
     const manual = data.entries.find(entry => !entry.statementKey && !reviewed.has(entry.id) &&
       entry.category === transaction.category && entry.cents === transaction.cents &&
-      (entry.adjustment ? entry.date.slice(0, 7) === transaction.date.slice(0, 7) : entry.date === transaction.date));
+      (entry.adjustment ? budgetPeriod(entry.date) === budgetPeriod(transaction.date) : entry.date === transaction.date));
     if (manual) {
       const choice = prompt(
         `Possible duplicate for ${rand(transaction.cents)} in ${categoryById.get(transaction.category).path}.\n` +
@@ -604,7 +616,7 @@ $('#import-form').addEventListener('submit', async event => {
     imported.push(transaction);
   }
   const kept = data.entries.filter(entry => !replaced.has(entry.id)).map(entry => linked.get(entry.id) ?? entry);
-  const periods = [...new Set(imported.map(transaction => transaction.date.slice(0, 7)))].sort();
+  const periods = [...new Set(imported.map(transaction => budgetPeriod(transaction.date)))].sort();
   const message = imported.length ? `Imported ${imported.length} transaction(s) for ${periods.join(', ')}.`
     : 'Manual entries kept and matched to the statement.';
   if (await save({...data, entries: [...kept, ...imported]}, message)) {
