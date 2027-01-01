@@ -60,8 +60,12 @@ dialog::backdrop{background:#102b50aa}
 dialog form{display:grid;gap:13px}
 dialog label{display:grid;gap:5px}
 dialog .actions{justify-content:flex-end;flex-wrap:wrap}
+#importer{width:min(1280px,calc(100% - 24px))}
+#import-form{grid-template-columns:minmax(0,1fr)}
 #review{max-height:42vh}
-#review table{min-width:620px}
+#review table{min-width:680px}
+#review :is(th,td):nth-child(3){text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:150px}
+#review select[data-category]{max-width:16rem}
 #transactions td:nth-child(2){white-space:normal;min-width:130px;overflow-wrap:anywhere}
 @media(max-width:640px){.bar,main{padding-inline:13px}.bar label{font-size:0}.bar input{font-size:.85rem}.intro{align-items:flex-start;flex-direction:column}.summary{gap:8px}.category-head{align-items:flex-start;flex-direction:column}.metric{padding:8px}.metric small{font-size:.72rem}.panel-head{padding:12px}th,td{padding:7px 6px}.depth-1 th{padding-left:48px;white-space:normal}.depth-2 th{padding-left:78px;white-space:normal}.budget-amount{width:5.8rem;padding:5px}table{font-size:.82rem}}
 
