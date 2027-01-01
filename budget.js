@@ -123,8 +123,10 @@ $('#cash-reserve').addEventListener('click', async () => {
 
 function render({preserveInputs = false} = {}) {
   const period = month.value;
-  const from = $('#transactions-from').value;
-  const to = $('#transactions-to').value;
+  const fromInput = $('#transactions-from').value.trim();
+  const toInput = $('#transactions-to').value.trim();
+  const from = rangeDate(fromInput);
+  const to = rangeDate(toInput);
   const range = validDate(from) && validDate(to) && from <= to;
   const firstDay = range ? from : period + '-01';
   const budgets = range ? budgetsForRange(from, to) : budgetsFor(period);
@@ -142,6 +144,7 @@ function render({preserveInputs = false} = {}) {
   $('#transactions-filter-status').textContent = range
     ? 'Budgets include each month in the range. Use budget month to edit individual lines.'
     : from && to ? 'From must be on or before To. Showing the budget month.'
+    : (fromInput && !from) || (toInput && !to) ? 'Enter valid dates as DD/MM/YYYY. Showing the budget month.'
     : from || to ? 'Choose both dates to view the range. Showing the budget month.'
     : '';
 
@@ -238,6 +241,16 @@ function renderTransactions(entries) {
     : '<p class="empty">No transactions in this view.</p>';
 }
 
+function rangeDate(value) {
+  const parts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  const iso = parts ? `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}` : value;
+  return validDate(iso) ? iso : '';
+}
+
+$('#budget-date-range').addEventListener('submit', event => {
+  event.preventDefault();
+  render();
+});
 $('#transactions-from').addEventListener('change', () => render());
 $('#transactions-to').addEventListener('change', () => render());
 $('#transactions-reset').addEventListener('click', () => {

@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="styles.css?v=83259c5d271a">
 <script src="supabase-config.js?v=dec185a0516d" defer></script>
 <script src="cloud.js?v=c1d4c5c96f7b" defer></script>
-<script src="budget.js?v=012dba3a015d" defer></script>
+<script src="budget.js?v=9e4eb80ee361" defer></script>
 </head>
 <body>
 <header class="masthead"><div class="bar"><strong>Monthly Budget</strong><label>Budget month <input id="month" type="month"></label></div></header>
@@ -30,11 +30,12 @@
 <main>
 <section class="intro"><div><h1>Budget overview</h1><p id="period"></p></div><div class="actions"><button id="cash-reserve" type="button">Cash reserve</button><button id="import" type="button">Import CSV</button><button id="add" class="primary" type="button">Add transaction</button></div></section>
 <div class="panel-head">
-<div class="actions transaction-dates" role="group" aria-label="Budget date range">
-<label>From <input id="transactions-from" type="date"></label>
-<label>To <input id="transactions-to" type="date"></label>
+<form id="budget-date-range" class="actions transaction-dates" aria-label="Budget date range">
+<label>From <input id="transactions-from" type="text" inputmode="numeric" placeholder="DD/MM/YYYY"></label>
+<label>To <input id="transactions-to" type="text" inputmode="numeric" placeholder="DD/MM/YYYY"></label>
+<button type="submit">Apply dates</button>
 <button id="transactions-reset" type="button">Use budget month</button>
-</div>
+</form>
 <p id="transactions-filter-status" role="status"></p>
 </div>
 <p id="status" role="status"></p>
