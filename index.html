@@ -6,8 +6,8 @@
 <title>Monthly Budget</title>
 <link rel="stylesheet" href="styles.css?v=dad646dfce87">
 <script src="supabase-config.js?v=dec185a0516d" defer></script>
-<script src="cloud.js?v=7cb3c67f4312" defer></script>
-<script src="budget.js?v=26543426d43b" defer></script>
+<script src="cloud.js?v=c1d4c5c96f7b" defer></script>
+<script src="budget.js?v=6c9c3272cac3" defer></script>
 </head>
 <body>
 <header class="masthead"><div class="bar"><strong>Monthly Budget</strong><label>Budget month <input id="month" type="month"></label></div></header>
@@ -15,12 +15,20 @@
 <p id="cloud-status" role="status"></p>
 <form id="cloud-login">
 <label>Email <input required name="email" type="email" autocomplete="username"></label>
-<button type="submit" class="primary">Email me a sign-in link</button>
+<label>Password <input name="password" type="password" autocomplete="current-password"></label>
+<button type="submit" class="primary" value="signin">Sign in</button>
+<button type="submit" value="register">Register</button>
+<button type="submit" value="link">Email me a sign-in link</button>
 </form>
-<div class="actions"><button id="cloud-refresh" type="button" hidden>Refresh cloud budget</button><button id="cloud-sign-out" type="button" hidden>Sign out</button></div>
+<form id="cloud-password" hidden>
+<label>New password <input required minlength="8" name="password" type="password" autocomplete="new-password"></label>
+<button type="submit" class="primary">Save password</button>
+<button id="cloud-password-cancel" type="button">Cancel</button>
+</form>
+<div class="actions"><button id="cloud-set-password" type="button" hidden>Set password</button><button id="cloud-refresh" type="button" hidden>Refresh cloud budget</button><button id="cloud-sign-out" type="button" hidden>Sign out</button></div>
 </section>
 <main>
-<section class="intro"><div><h1>Budget overview</h1><p id="period"></p></div><div class="actions"><button id="import" type="button">Import CSV</button><button id="add" class="primary" type="button">Add transaction</button></div></section>
+<section class="intro"><div><h1>Budget overview</h1><p id="period"></p></div><div class="actions"><button id="cash-reserve" type="button">Cash reserve</button><button id="import" type="button">Import CSV</button><button id="add" class="primary" type="button">Add transaction</button></div></section>
 <p id="status" role="status"></p>
 <div id="summary" class="summary"></div>
 <section class="panel">
@@ -28,7 +36,7 @@
 <div class="scroll"><table><thead><tr><th scope="col">Category</th><th scope="col">Budget (R)</th><th scope="col">Actual (R)</th><th scope="col">Variance (R)</th></tr></thead><tbody id="budget"></tbody></table></div>
 </section>
 <section class="panel">
-<div class="panel-head category-head"><h2>Transactions</h2><div class="actions backup-actions"><button id="backup-download" type="button">Download backup</button><button id="backup-restore" type="button">Restore backup</button><input id="backup-file" type="file" accept=".json,application/json" hidden></div></div>
+<div class="panel-head category-head"><h2>Transactions</h2><div class="actions backup-actions"><button id="backup-download" type="button">Download backup</button><button id="backup-restore" type="button">Restore backup</button><button id="clear-actuals" type="button">Clear Actuals</button><input id="backup-file" type="file" accept=".json,application/json" hidden></div></div>
 <div id="transactions" class="scroll"></div>
 </section>
 </main>

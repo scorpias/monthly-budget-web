@@ -6,6 +6,9 @@ function initialiseBudgetCloud({show, clear, getSnapshot, validateSnapshot}) {
 
   const panel = document.querySelector('#cloud');
   const login = document.querySelector('#cloud-login');
+  const passwordForm = document.querySelector('#cloud-password');
+  const setPassword = document.querySelector('#cloud-set-password');
+  const cancelPassword = document.querySelector('#cloud-password-cancel');
   const signOut = document.querySelector('#cloud-sign-out');
   const refresh = document.querySelector('#cloud-refresh');
   const status = document.querySelector('#cloud-status');
@@ -20,7 +23,9 @@ function initialiseBudgetCloud({show, clear, getSnapshot, validateSnapshot}) {
   function setBusy(next) {
     busy = next;
     main.inert = next;
-    login.querySelector('button').disabled = next || !client;
+    for (const button of login.querySelectorAll('button')) button.disabled = next || !client;
+    passwordForm.querySelector('button').disabled = next;
+    setPassword.disabled = next;
     signOut.disabled = next;
     refresh.disabled = next;
   }
@@ -32,6 +37,9 @@ function initialiseBudgetCloud({show, clear, getSnapshot, validateSnapshot}) {
     clear();
     login.hidden = false;
     signOut.hidden = true;
+    setPassword.hidden = true;
+    passwordForm.hidden = true;
+    passwordForm.reset();
     refresh.hidden = true;
     status.textContent = 'Sign in to access your budget.';
   }
@@ -50,6 +58,7 @@ function initialiseBudgetCloud({show, clear, getSnapshot, validateSnapshot}) {
     userId = session.user.id;
     login.hidden = true;
     signOut.hidden = false;
+    setPassword.hidden = false;
     refresh.hidden = false;
     await load();
   }
@@ -64,12 +73,52 @@ function initialiseBudgetCloud({show, clear, getSnapshot, validateSnapshot}) {
     setBusy(true);
     const credentials = new FormData(login);
     try {
-      const {error} = await client.auth.signInWithOtp({
-        email: credentials.get('email').trim(),
-        options: {emailRedirectTo: new URL('./', location.href).href}
-      });
+      const email = credentials.get('email').trim();
+      const password = credentials.get('password');
+      const action = event.submitter?.value ?? 'signin';
+      const redirect = new URL('./', location.href).href;
+      if (action === 'link') {
+        const {error} = await client.auth.signInWithOtp({email, options: {emailRedirectTo: redirect, shouldCreateUser: false}});
+        if (error) throw error;
+        status.textContent = 'Check your email for the sign-in link.';
+        return;
+      }
+      if (!password || (action === 'register' && password.length < 8)) {
+        status.textContent = action === 'register' ? 'Choose a password of at least eight characters.' : 'Enter your password.';
+        return;
+      }
+      const {data, error} = action === 'register'
+        ? await client.auth.signUp({email, password, options: {emailRedirectTo: redirect}})
+        : await client.auth.signInWithPassword({email, password});
       if (error) throw error;
-      status.textContent = 'Check your email for the sign-in link. Open it on this device.';
+      login.reset();
+      if (data.session) await open(data.session);
+      else status.textContent = 'Check your email to confirm registration, then sign in with your password.';
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  setPassword.addEventListener('click', () => {
+    passwordForm.hidden = false;
+    passwordForm.elements.password.focus();
+  });
+  cancelPassword.addEventListener('click', () => {
+    passwordForm.reset();
+    passwordForm.hidden = true;
+  });
+  passwordForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || !userId) return;
+    setBusy(true);
+    try {
+      const {error} = await client.auth.updateUser({password: new FormData(passwordForm).get('password')});
+      if (error) throw error;
+      passwordForm.reset();
+      passwordForm.hidden = true;
+      status.textContent = 'Password saved. Use the same email and password on your other devices.';
     } catch (error) {
       report(error);
     } finally {

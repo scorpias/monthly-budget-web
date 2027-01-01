@@ -1,6 +1,6 @@
 'use strict';
 
-const groups = [["Income", [["Salary Gross 15th"], ["Salary Gross Month-End"], ["Loans"], ["Other"], ["Reimbursive Expenses"]]], ["Deductions", [["Tax"]]], ["Housing", [["Rent"], ["Electricity"]]], ["Day-to-Day", [["Cash Withdrawal"], ["Online Shopping"], ["Store Accounts", [["PayJustNow"], ["Stitch"]]], ["Subscriptions", [["Google"], ["iCloud"], ["Apple Music"], ["Disney+"], ["ChatGPT"]]], ["Groceries"], ["Take aways"], ["Expenses Other"]]], ["Communication", [["Vodacom"], ["MTN"], ["ISP - Afrihost"]]], ["Insurance", [["Omart"], ["Outsurance"], ["Medical"], ["Medical - Extra"], ["Vitality"]]], ["Transport", [["eCharging"], ["Parking"], ["Maintenance"]]], ["Personal", [["Rentia"], ["Manie"], ["Food Luca"], ["Daycare Luca"], ["Haircut"]]], ["Bank Fees", [["Monthly Account Fees"], ["Transaction Fees"], ["Finance Charges"], ["Other"]]], ["Savings", [["Pocket Transfers"]]]];
+const groups = [["Income", [["Salary Gross 15th"], ["Salary Gross Month-End"], ["Loans"], ["Other"], ["Reimbursive Expenses"]]], ["Deductions", [["Tax"]]], ["Housing", [["Rent"], ["Electricity"]]], ["Day-to-Day", [["Cash Withdrawal"], ["Online Shopping"], ["Store Accounts", [["PayJustNow"], ["Stitch"]]], ["Subscriptions", [["Google"], ["iCloud"], ["Apple Music"], ["Disney+"], ["ChatGPT"]]], ["Groceries"], ["Take aways"], ["Expenses Other"]]], ["Communication", [["Vodacom"], ["MTN"], ["ISP - Afrihost"]]], ["Insurance", [["Omart"], ["Outsurance"], ["Medical"], ["Medical - Extra"], ["Vitality"]]], ["Transport", [["eCharging"], ["Parking"], ["Maintenance"]]], ["Personal", [["Rent"], ["Family support"], ["Pet food"], ["Pet care"], ["Haircut"]]], ["Bank Fees", [["Monthly Account Fees"], ["Transaction Fees"], ["Finance Charges"], ["Other"]]], ["Savings", [["Pocket Transfers"]]]];
 
 function makeRows(entries, parents = []) {
   return entries.map(([name, value]) => {
@@ -40,7 +40,7 @@ const month = $('#month');
 const entry = $('#entry');
 const form = $('#entry-form');
 const importer = $('#importer');
-const reservedOpeningBalance = 3000;
+const defaultOpeningReserve = 3000;
 const disposableIncomeLabel = 'Disposable income';
 const storageKey = 'monthly-budget.v1';
 const number = new Intl.NumberFormat('en-ZA', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -105,28 +105,45 @@ function actualInput(id, cents) {
   return `<input class="budget-amount" type="number" step="0.01" required aria-label="Actual for ${escape(categoryById.get(id).path)}" data-actual="${escape(id)}" value="${(cents / 100).toFixed(2)}">`;
 }
 
+function budgetsFor(period) {
+  return Object.assign({}, ...Object.keys(data.budgets).sort()
+    .filter(key => key <= period).map(key => data.budgets[key]));
+}
+
+$('#cash-reserve').addEventListener('click', async () => {
+  const value = prompt('Minimum balance reserved in the account (R)', ((data.reservedOpeningBalance ?? defaultOpeningReserve) / 100).toFixed(2));
+  if (value === null) return;
+  const cents = toCents(value);
+  if (!Number.isSafeInteger(cents) || cents < 0) {
+    $('#status').textContent = 'Enter a valid reserve amount of zero or more.';
+    return;
+  }
+  await save({...data, reservedOpeningBalance: cents}, 'Cash reserve saved.');
+});
+
 function render({preserveInputs = false} = {}) {
   const period = month.value;
-  const budgets = data.budgets[period] ?? {};
+  const budgets = budgetsFor(period);
+  const reservedOpeningBalance = data.reservedOpeningBalance ?? defaultOpeningReserve;
   const entries = data.entries.filter(transaction => transaction.date.startsWith(period + '-'));
   const actuals = new Map();
   for (const {category, cents} of entries) actuals.set(category, (actuals.get(category) ?? 0) + cents);
   $('#period').textContent = new Intl.DateTimeFormat('en-ZA', {month: 'long', year: 'numeric'})
     .format(new Date(period + '-01T12:00:00'));
 
-  function line(label, budget, actual, kind, budgetCell = amount(budget), actualCell = amount(actual)) {
+  function line(label, budget, actual, kind, budgetCell = amount(budget), actualCell = amount(actual), higherIsBetter = false) {
     const variance = actual - budget;
-    return `<tr class="${kind}"><th scope="row">${escape(label)}</th><td>${budgetCell}</td><td>${actualCell}</td><td class="${colour(variance)}">${amount(variance)}</td></tr>`;
+    return `<tr class="${kind}"><th scope="row">${escape(label)}</th><td>${budgetCell}</td><td>${actualCell}</td><td class="${colour(higherIsBetter ? -variance : variance)}">${amount(variance)}</td></tr>`;
   }
   const spacer = (size = '') => `<tr class="spacer ${size}" aria-hidden="true"><td colspan="4"></td></tr>`;
-  function categoryLines(row, depth = 0) {
+  function categoryLines(row, depth = 0, higherIsBetter = row.id === 'Income') {
     const [budget, actual] = totals(row, budgets, actuals);
     const level = `depth-${depth}`;
-    if (!row.children) return line(row.name, budget, actual, level, budgetInput(row.id, budget), actualInput(row.id, actual));
+    if (!row.children) return line(row.name, budget, actual, level, budgetInput(row.id, budget), actualInput(row.id, actual), higherIsBetter);
     const heading = line(row.name, budget, actual, `group ${level}`,
-      amount(budget), amount(actual));
+      amount(budget), amount(actual), higherIsBetter);
     return row.children.length
-      ? heading + (depth === 0 ? spacer() : '') + row.children.map(child => categoryLines(child, depth + 1)).join('')
+      ? heading + (depth === 0 ? spacer() : '') + row.children.map(child => categoryLines(child, depth + 1, higherIsBetter)).join('')
       : heading;
   }
   const savingsRow = rows.find(row => row.name === 'Savings');
@@ -138,11 +155,16 @@ function render({preserveInputs = false} = {}) {
   const [, savingsActual] = totals(savingsRow, budgets, actuals);
   const [balanceBudget, cashBeforeSavings] = expenses.reduce(([budget, actual], [spendBudget, spendActual]) =>
     [budget - spendBudget, actual - spendActual], [netBudget, netActual]);
-  const balanceActual = cashBeforeSavings - savingsActual;
+  const openingCash = data.entries.reduce((total, entry) => {
+    const category = categoryById.get(entry.category);
+    if (!category || entry.date.slice(0, 7) >= period) return total;
+    return total + (category.income ? entry.cents : -entry.cents);
+  }, 0);
+  const balanceActual = openingCash + cashBeforeSavings - savingsActual;
   const budgetMarkup = budgetRows.slice(0, 2).map(row => categoryLines(row)).join(spacer('section-gap'))
-    + spacer('section-gap') + line(disposableIncomeLabel, netBudget, netActual, 'subtotal')
+    + spacer('section-gap') + line(disposableIncomeLabel, netBudget, netActual, 'subtotal', undefined, undefined, true)
     + spacer('section-gap') + budgetRows.slice(2).map(row => categoryLines(row)).join(spacer('section-gap'))
-    + spacer('section-gap') + line('Remaining cash', balanceBudget, balanceActual, 'subtotal');
+    + spacer('section-gap') + line('Remaining cash', balanceBudget, balanceActual, 'subtotal', undefined, undefined, true);
   const body = $('#budget');
   if (preserveInputs) {
     const updated = document.createElement('tbody');
@@ -241,7 +263,7 @@ $('#budget').addEventListener('change', async event => {
   if (!id) return;
   const cents = toCents(input.value);
   if (!input.validity.valid || !Number.isSafeInteger(cents)) {
-    input.value = ((data.budgets[month.value]?.[id] ?? categoryById.get(id).initial) / 100).toFixed(2);
+    input.value = ((budgetsFor(month.value)[id] ?? categoryById.get(id).initial) / 100).toFixed(2);
     $('#status').textContent = 'Enter a budget from R 0.00 to R 999 999 999.99 with up to two decimal places.';
     return;
   }
@@ -341,6 +363,7 @@ function statementRows(text) {
   const keys = (head ?? []).map(value => value.toLowerCase().replace(/[^a-z]/g, ''));
   const column = names => keys.findIndex(key => names.includes(key));
   const date = column(['date', 'postingdate', 'transactiondate']);
+  const transactionDate = column(['transactiondate']);
   const description = column(['description', 'transactiondescription', 'details', 'narrative', 'merchant']);
   const value = column(['amount', 'amountzar', 'amountr', 'transactionamount']);
   const isCapitec = column(['postingdate']) >= 0 && column(['transactiondate']) >= 0 && column(['moneyin']) >= 0 && column(['moneyout']) >= 0;
@@ -358,17 +381,69 @@ function statementRows(text) {
     const formattedDate = parts ? `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}` : rawDate;
     const memo = record[description];
     const read = index => record[index] ? statementAmount(record[index]) : 0;
-    let signed = value >= 0 ? read(value) : Math.abs(read(credit)) - Math.abs(read(debit));
-    if (isCapitec) signed = Math.abs(read(credit)) - Math.abs(read(debit)) - Math.abs(read(fee));
-    if (record.length !== head.length || !validDate(formattedDate) || !memo || !Number.isSafeInteger(signed)
-      || (signed === 0 && !/insufficient funds|limit exceeded/i.test(memo)) || (value < 0 && read(credit) && read(debit))) {
+    const signed = value >= 0 ? read(value) : Math.abs(read(credit)) - Math.abs(read(debit));
+    const feeAmount = Math.abs(read(fee));
+    if (record.length !== head.length || !validDate(formattedDate) || !memo ||
+      !Number.isSafeInteger(signed) || !Number.isSafeInteger(feeAmount) ||
+      (!signed && !feeAmount) || (value < 0 && read(credit) && read(debit))) {
       skipped++;
       continue;
     }
-    const statementKey = JSON.stringify([formattedDate, memo.toLowerCase(), signed]);
-    transactions.push({date: formattedDate, description: memo, signed, statementKey, pending: /^\(pending\)/i.test(memo)});
+    const keyFor = (description, cents) => JSON.stringify([formattedDate, description.toLowerCase(), cents]);
+    const legacy = isCapitec && signed && feeAmount ? {key: keyFor(memo, signed - feeAmount)} : undefined;
+    const common = {date: formattedDate, occurredAt: record[transactionDate] || undefined,
+      pending: /^\(pending\)/i.test(memo), legacy};
+    if (signed) transactions.push({...common, description: memo, signed, statementKey: keyFor(memo, signed)});
+    if (feeAmount) {
+      const feeDescription = signed ? memo + ' · Bank fee' : memo;
+      transactions.push({...common, description: feeDescription, signed: -feeAmount,
+        statementKey: keyFor(feeDescription, -feeAmount), fee: true});
+    }
   }
   return {transactions, skipped};
+}
+
+function planStatementImport(transactions, saved) {
+  const used = new Set();
+  const legacyMatches = new Map();
+  const description = entry => entry.description.replace(/^\(pending\)\s*/i, '').trim().toLowerCase();
+  return transactions.map(transaction => {
+    if (transaction.legacy) {
+      if (!legacyMatches.has(transaction.legacy)) {
+        const legacyEntry = saved.find(entry => !used.has(entry) && entry.statementKey === transaction.legacy.key);
+        legacyMatches.set(transaction.legacy, legacyEntry);
+        if (legacyEntry) used.add(legacyEntry);
+      }
+      if (legacyMatches.get(transaction.legacy)) return {...transaction, duplicate: true};
+    }
+    const duplicate = saved.find(entry => !used.has(entry) && entry.statementKey === transaction.statementKey &&
+      (!entry.occurredAt || !transaction.occurredAt || entry.occurredAt === transaction.occurredAt));
+    if (duplicate) {
+      used.add(duplicate);
+      return {...transaction, duplicate: true};
+    }
+    const match = saved.find(entry => {
+      if (used.has(entry) || Boolean(entry.pending) === Boolean(transaction.pending) ||
+        !entry.statementKey || description(entry) !== description(transaction)) return false;
+      let signed = entry.signed;
+      if (signed === undefined) {
+        try { signed = JSON.parse(entry.statementKey)?.[2]; }
+        catch { return false; }
+      }
+      if (signed !== transaction.signed) return false;
+      if (entry.occurredAt && transaction.occurredAt) return entry.occurredAt === transaction.occurredAt;
+      const [pending, posted] = transaction.pending ? [transaction, entry] : [entry, transaction];
+      const days = (Date.parse(posted.date) - Date.parse(pending.date)) / 86400000;
+      return days >= 0 && days <= 7;
+    });
+    if (!match) return transaction;
+    used.add(match);
+    return transaction.pending ? {...transaction, duplicate: true} : {...transaction, replaces: match};
+  });
+}
+
+function manualImportChoices(transaction) {
+  return transaction.fee ? ['1', '2'] : ['1', '2', '3'];
 }
 
 const importStatus = $('#import-status');
@@ -395,8 +470,7 @@ $('#file').addEventListener('change', async event => {
   try {
     const result = statementRows(await file.text());
     if (sequence !== fileSequence || !importer.open) return;
-    preview = result.transactions;
-    const seen = new Set(data.entries.map(transaction => transaction.statementKey));
+    preview = planStatementImport(result.transactions, data.entries);
     const skipped = result.skipped ? ` ${result.skipped} row(s) skipped due to invalid dates, descriptions or amounts.` : '';
     importStatus.textContent = preview.length
       ? `${preview.length} rows to review.${skipped} Confirm the credit or debit direction and choose a category for each selected row. Possible duplicates start deselected.`
@@ -404,16 +478,18 @@ $('#file').addEventListener('change', async event => {
     if (!preview.length) return;
     review.innerHTML = '<table><thead><tr><th>Import</th><th>Date</th><th>Description</th><th>Amount (R)</th><th>Direction</th><th>Category</th><th>Status</th></tr></thead><tbody>'
       + preview.map((transaction, index) => {
-        const duplicate = seen.has(transaction.statementKey);
-        seen.add(transaction.statementKey);
+        const {duplicate, replaces} = transaction;
+        const suggestedCategory = replaces?.category ?? (transaction.fee ? 'Bank Fees / Transaction Fees' : /transfer (?:to|(?:received )?from) pocket\b/i.test(transaction.description)
+          ? 'Savings / Pocket Transfers' : '');
+        const options = suggestedCategory
+          ? categoryOptions.replace(`<option value="${escape(suggestedCategory)}">`, `<option value="${escape(suggestedCategory)}" selected>`)
+          : categoryOptions;
         return `<tr data-index="${index}">
           <td><input type="checkbox" aria-label="Import row ${index + 1}" ${duplicate ? '' : 'checked'}></td>
-          <td>${escape(transaction.date)}</td><td>${escape(transaction.description)}${duplicate ? ' · Possible duplicate' : ''}</td>
+          <td>${escape(transaction.date)}</td><td>${escape(transaction.description)}${duplicate ? ' · Already imported' : replaces ? ' · Replaces pending entry' : ''}</td>
           <td>${amount(Math.abs(transaction.signed))}</td>
           <td><select data-direction aria-label="Direction for row ${index + 1}"><option value="1">Credit</option><option value="-1" ${transaction.signed < 0 ? 'selected' : ''}>Debit</option></select></td>
-          <td><select data-category aria-label="Category for row ${index + 1}">${/transfer (?:to|(?:received )?from) pocket\b/i.test(transaction.description)
-            ? categoryOptions.replace('<option value="Savings / Pocket Transfers">', '<option value="Savings / Pocket Transfers" selected>')
-            : categoryOptions}</select></td><td>${transaction.pending ? 'Pending' : 'Posted'}</td></tr>`;
+          <td><select data-category aria-label="Category for row ${index + 1}">${options}</select></td><td>${transaction.pending ? 'Pending' : 'Posted'}</td></tr>`;
       }).join('') + '</tbody></table>';
     commitImport.disabled = false;
   } catch (error) {
@@ -432,16 +508,23 @@ $('#import-form').addEventListener('submit', async event => {
     return;
   }
   const candidates = selected.map(row => {
-    const {date, description, signed, statementKey, pending} = preview[Number(row.dataset.index)];
+    const {date, description, signed, statementKey, pending, occurredAt, replaces, fee} = preview[Number(row.dataset.index)];
     const category = row.querySelector('[data-category]').value;
     const direction = Number(row.querySelector('[data-direction]').value);
     const cents = Math.abs(signed) * direction * (categoryById.get(category).income ? 1 : -1);
-    return {id: crypto.randomUUID(), date, description, cents, category, statementKey, pending};
+    return {id: crypto.randomUUID(), date, description, cents, category, statementKey, pending, occurredAt, replaces, fee};
   });
   const replaced = new Set();
   const reviewed = new Set();
+  const linked = new Map();
   const imported = [];
   for (const transaction of candidates) {
+    if (transaction.replaces) {
+      replaced.add(transaction.replaces.id);
+      const {replaces, ...posted} = transaction;
+      imported.push({...posted, id: replaces.id});
+      continue;
+    }
     const manual = data.entries.find(entry => !entry.statementKey && !reviewed.has(entry.id) &&
       entry.category === transaction.category && entry.cents === transaction.cents &&
       (entry.adjustment ? entry.date.slice(0, 7) === transaction.date.slice(0, 7) : entry.date === transaction.date));
@@ -449,26 +532,28 @@ $('#import-form').addEventListener('submit', async event => {
       const choice = prompt(
         `Possible duplicate for ${rand(transaction.cents)} in ${categoryById.get(transaction.category).path}.\n` +
         `Manual: ${manual.date} · ${manual.description}\nStatement: ${transaction.date} · ${transaction.description}\n\n` +
-        '1. Keep manual entry\n2. Use statement entry\n3. Keep both'
+        '1. Keep manual entry\n2. Use statement entry' + (transaction.fee ? '' : '\n3. Keep both')
       )?.trim();
-      if (!['1', '2', '3'].includes(choice)) {
+      if (!manualImportChoices(transaction).includes(choice)) {
         importStatus.textContent = 'Import paused. Review the matching entries and try again.';
         return;
       }
       reviewed.add(manual.id);
-      if (choice === '1') continue;
+      if (choice === '1') {
+        linked.set(manual.id, {...manual, statementKey: transaction.statementKey,
+          occurredAt: transaction.occurredAt, pending: transaction.pending});
+        continue;
+      }
       if (choice === '2') replaced.add(manual.id);
     }
     imported.push(transaction);
   }
-  if (!imported.length) {
-    importStatus.textContent = 'Existing manual entries kept.';
-    return;
-  }
-  const kept = data.entries.filter(entry => !replaced.has(entry.id));
+  const kept = data.entries.filter(entry => !replaced.has(entry.id)).map(entry => linked.get(entry.id) ?? entry);
   const periods = [...new Set(imported.map(transaction => transaction.date.slice(0, 7)))].sort();
-  if (await save({...data, entries: [...kept, ...imported]}, `Imported ${imported.length} transaction(s) for ${periods.join(', ')}.`)) {
-    if (!periods.includes(month.value)) month.value = periods.at(-1);
+  const message = imported.length ? `Imported ${imported.length} transaction(s) for ${periods.join(', ')}.`
+    : 'Manual entries kept and matched to the statement.';
+  if (await save({...data, entries: [...kept, ...imported]}, message)) {
+    if (periods.length && !periods.includes(month.value)) month.value = periods.at(-1);
     render();
     importer.close();
   } else importStatus.textContent = $('#status').textContent;
@@ -614,10 +699,12 @@ function validateSnapshot(candidate) {
       || !validMoney(entry.cents)) fail();
     ids.add(entry.id);
   }
-  return {budgets: candidate.budgets, entries: candidate.entries, rows: restoredRows};
+  const reserve = candidate.reservedOpeningBalance ?? defaultOpeningReserve;
+  if (!validMoney(reserve) || reserve < 0) fail();
+  return {budgets: candidate.budgets, entries: candidate.entries, rows: restoredRows, reservedOpeningBalance: reserve};
 }
 
-$('#backup-download').addEventListener('click', () => {
+function downloadBudgetBackup() {
   const contents = JSON.stringify({...data, rows});
   const url = URL.createObjectURL(new Blob([contents], {type: 'application/json'}));
   const link = document.createElement('a');
@@ -625,6 +712,16 @@ $('#backup-download').addEventListener('click', () => {
   link.download = `monthly-budget-${currentDate}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$('#backup-download').addEventListener('click', downloadBudgetBackup);
+$('#clear-actuals').addEventListener('click', async () => {
+  if (!data.entries.length) {
+    $('#status').textContent = 'Actuals and import history are already empty.';
+    return;
+  }
+  if (!confirm('Clear all Actuals and statement import history for every month? Your budgets and categories will be kept. A backup will be downloaded first.')) return;
+  downloadBudgetBackup();
+  await save({...data, entries: []}, 'Actuals and import history cleared. You can import a new statement.');
 });
 $('#backup-restore').addEventListener('click', () => $('#backup-file').click());
 $('#backup-file').addEventListener('change', async event => {
